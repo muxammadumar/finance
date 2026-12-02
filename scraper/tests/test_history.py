@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from scraper import db
+from scraper import db, listener
 from scraper.listener import fetch_history, parse_track_from
 
 CHAT_ID = 42
@@ -93,6 +93,49 @@ def test_existing_data_resumes_from_last_message_id(db_path):
 
     assert client.iter_kwargs["min_id"] == 7
     assert "offset_date" not in client.iter_kwargs
+
+
+CARDXABAR_CREDIT = (
+    "\U0001f7e2 Perevod na kartu\n"
+    "➕ 200 000.00 UZS\n"
+    "\U0001f4b3 ***1111\n"
+    "\U0001f4cd SHOP, UZ\n"
+    "\U0001f553 01.12.26 17:59\n"
+    "\U0001f4b5 250 000.00 UZS"
+)
+
+
+def _count(db_path, table):
+    conn = sqlite3.connect(db_path)
+    try:
+        return conn.execute("SELECT COUNT(*) FROM %s" % table).fetchone()[0]
+    finally:
+        conn.close()
+
+
+def _cardxabar(msg_id, text=CARDXABAR_CREDIT):
+    return SimpleNamespace(id=msg_id, chat_id=CHAT_ID, text=text, date=None)
+
+
+def test_ignored_card_is_kept_raw_but_not_as_transaction(db_path, monkeypatch):
+    monkeypatch.setenv("IGNORED_CARDS", "***9999, ***1111")
+    notified = []
+    monkeypatch.setattr(listener, "_notify_backend", lambda *a: notified.append(a))
+
+    asyncio.run(listener.process_message(db_path, _cardxabar(1)))
+
+    assert _count(db_path, "raw_messages") == 1
+    assert _count(db_path, "transactions") == 0
+    assert notified == []
+
+
+def test_other_cards_are_still_saved(db_path, monkeypatch):
+    monkeypatch.setenv("IGNORED_CARDS", "***9999")
+    monkeypatch.setattr(listener, "_notify_backend", lambda *a: None)
+
+    asyncio.run(listener.process_message(db_path, _cardxabar(1)))
+
+    assert _count(db_path, "transactions") == 1
 
 
 def test_no_track_from_fetches_everything(db_path):

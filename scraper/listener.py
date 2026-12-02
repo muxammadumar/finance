@@ -17,6 +17,11 @@ BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000")
 TASHKENT = ZoneInfo("Asia/Tashkent")
 
 
+def _ignored_cards() -> set:
+    """Cards not to track, from IGNORED_CARDS ("***1234,***5678")."""
+    return {c.strip() for c in os.getenv("IGNORED_CARDS", "").split(",") if c.strip()}
+
+
 async def process_message(db_path: str, message) -> None:
     """Process a single Telegram message: save raw, parse, save transaction."""
     text = message.text
@@ -33,6 +38,11 @@ async def process_message(db_path: str, message) -> None:
 
         # Try to parse as a transaction
         parsed = parse_message(text)
+        if parsed and parsed["card"] in _ignored_cards():
+            # Kept as a raw message so the history position stays right,
+            # but not tracked as a transaction.
+            logger.info("[skip] Message #%d is for ignored card %s", msg_id, parsed["card"])
+            parsed = None
 
         # Convert amounts to tiyin (integer) before saving
         transaction_data = None
