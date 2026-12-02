@@ -64,6 +64,20 @@ def test_month_report_groups_by_currency_and_category(db_path):
     assert report["USD"]["expense"] == [("Food & Cafes", 20.00)]
 
 
+def test_daily_spending_counts_only_real_uzs_spending_per_day(db_path):
+    _insert(db_path, "debit", 4160000, "***1111", "2026-12-02 20:15", "Food & Cafes")
+    _insert(db_path, "debit", 1000000, "***1111", "2026-12-02 09:00", "Taxi")
+    _insert(db_path, "debit", 250000, "***1111", "2026-12-01 10:00", "Taxi")
+    _insert(db_path, "debit", 1000000, "***1111", "2026-12-02 18:56", "Transfer", kind="transfer")
+    _insert(db_path, "debit", 2000, "Cash USD", "2026-12-02 21:00", "Food & Cafes", currency="USD")
+    _insert(db_path, "debit", 36832000, "***1111", "2026-12-02 11:00", "Debt repayment")
+
+    daily = asyncio.run(reports.daily_spending(2026, 12))
+
+    assert len(daily) == 31
+    assert daily[:3] == [2500.0, 51600.0, 0.0]
+
+
 def test_month_report_empty_month(db_path):
     assert asyncio.run(reports.month_report(2026, 1)) == {}
 

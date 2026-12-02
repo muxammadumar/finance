@@ -18,7 +18,7 @@ from backend.services import debts, reports
 from backend.services import transactions as svc
 from backend.services.accounts import get_accounts, is_card
 from backend.services.ai_entry import TASHKENT, TIMESTAMP_FORMAT, AIEntryError, build_entry
-from backend.services.manual_entry import EntrySaveError, save_entry
+from backend.services.manual_entry import EntrySaveError, save_entry, set_cash_balance
 
 router = APIRouter(prefix="/api/app", tags=["webapp"], dependencies=[Depends(require_owner)])
 
@@ -71,6 +71,7 @@ async def summary(month: Optional[str] = None):
         "year": year,
         "month_number": month_num,
         "month": await reports.month_report(year, month_num),
+        "daily": await reports.daily_spending(year, month_num),
         "balances": await reports.balances(get_accounts()),
         "debts": await debts.person_balances(),
     }
@@ -196,6 +197,22 @@ async def settle(person: str, body: SettleBody):
     except debts.DebtError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return await debts.person_history(person)
+
+
+class BalanceBody(BaseModel):
+    amount: float = Field(..., ge=0)
+
+
+@router.post("/balances/{account}")
+async def set_balance(account: str, body: BalanceBody):
+    """Set a cash account to what is really in the wallet (an uncounted adjustment)."""
+    if account not in get_accounts():
+        raise HTTPException(status_code=404, detail="Unknown account")
+    try:
+        await set_cash_balance(account, body.amount, _now().strftime(TIMESTAMP_FORMAT))
+    except EntrySaveError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"balances": await reports.balances(get_accounts())}
 
 
 class EntryBody(BaseModel):

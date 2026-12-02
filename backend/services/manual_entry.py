@@ -22,6 +22,7 @@ from backend.db.session import get_db
 from backend.services import debts
 from backend.services import transactions as svc
 from backend.services.accounts import is_card
+from backend.services.reports import currency_of
 from backend.services.ai_entry import TIMESTAMP_FORMAT, Entry
 
 logger = logging.getLogger(__name__)
@@ -79,6 +80,50 @@ async def save_entry(entry: Entry) -> List[Dict[str, Any]]:
 
     logger.info("[entry] saved %s as tx %s", entry.kind, ids)
     return [await svc.get_transaction(tx_id) for tx_id in ids]
+
+
+ADJUSTMENT_KIND = "adjustment"
+ADJUSTMENT_CATEGORY = "Balance adjustment"
+
+
+async def set_cash_balance(account: str, amount: float, timestamp: str) -> None:
+    """Make a cash account show *amount* by recording the difference.
+
+    The difference is a ``kind = 'adjustment'`` row, so it moves the cash
+    balance without counting as income or spending. Cards can't be set:
+    their balance is what the bank reports.
+    """
+    if is_card(account):
+        raise EntrySaveError("A card's balance comes from the bank and can't be set by hand.")
+    currency = currency_of(account)
+    async with get_db() as db:
+        cursor = await db.execute(
+            "SELECT COALESCE(SUM(CASE WHEN type = 'credit' THEN amount ELSE -amount END), 0) AS net "
+            "FROM transactions WHERE card = ? AND currency = ?",
+            (account, currency),
+        )
+        current = (await cursor.fetchone())["net"]
+        difference = to_tiyin(amount) - current
+        if difference == 0:
+            return
+        await db.execute(
+            "INSERT INTO transactions (type, description, amount, currency, card, merchant, "
+            "timestamp, raw_message, kind, category) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "credit" if difference > 0 else "debit",
+                "Manual: balance set",
+                abs(difference),
+                currency,
+                account,
+                "Balance set to {:,.2f} {}".format(amount, currency),
+                timestamp,
+                "Balance of %s set to %.2f %s" % (account, amount, currency),
+                ADJUSTMENT_KIND,
+                ADJUSTMENT_CATEGORY,
+            ),
+        )
+        await db.commit()
+    logger.info("[balance] %s set to %.2f %s", account, amount, currency)
 
 
 async def _side(db, entry: Entry, tx_type: str, account: str, amount: float, currency: str) -> int:

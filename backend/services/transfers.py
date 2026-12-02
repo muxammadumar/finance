@@ -29,6 +29,7 @@ TRANSFER_CATEGORY = "Transfer"
 TRANSFER_WINDOW = timedelta(minutes=10)
 _TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M"
 _OPPOSITE_TYPE = {"debit": "credit", "credit": "debit"}
+_CARD_PREFIX = "***"
 
 
 async def link_transfer(tx_id: int) -> Optional[Dict[str, Any]]:
@@ -57,7 +58,10 @@ async def link_transfer(tx_id: int) -> Optional[Dict[str, Any]]:
 
 
 async def _find_other_leg(db, tx: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    if tx["linked_tx_id"] is not None or not tx["card"] or tx["type"] not in _OPPOSITE_TYPE:
+    # Only bank-reported card legs pair up by themselves; cash entries and
+    # rows already marked (adjustment, exchange) are linked explicitly or never.
+    if (tx["linked_tx_id"] is not None or not (tx["card"] or "").startswith(_CARD_PREFIX)
+            or tx["kind"] or tx["type"] not in _OPPOSITE_TYPE):
         return None
     try:
         when = datetime.strptime(tx["timestamp"], _TIMESTAMP_FORMAT)
@@ -67,7 +71,7 @@ async def _find_other_leg(db, tx: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     cursor = await db.execute(
         "SELECT * FROM transactions "
         "WHERE id != ? AND type = ? AND amount = ? AND currency = ? "
-        "AND card IS NOT NULL AND card != ? AND linked_tx_id IS NULL "
+        "AND card LIKE '***%' AND card != ? AND linked_tx_id IS NULL AND COALESCE(kind, '') = '' "
         "AND timestamp BETWEEN ? AND ? "
         "ORDER BY ABS(julianday(timestamp) - julianday(?)), id "
         "LIMIT 1",

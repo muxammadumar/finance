@@ -207,6 +207,41 @@ def test_add_cash_expense_entry(client, db_path):
     assert resp.json()["transactions"][0]["card"] == "Cash USD"
 
 
+def test_set_cash_balance_records_an_uncounted_adjustment(client, db_path):
+    _insert(db_path, "debit", 2000000, card="Cash UZS")  # 20k spent from cash already
+
+    body = client.post("/api/app/balances/Cash UZS", json={"amount": 150000}).json()
+
+    cash = {b["account"]: b for b in body["balances"]}["Cash UZS"]
+    assert cash["amount"] == 150000.0
+    conn = sqlite3.connect(db_path)
+    row = conn.execute("SELECT type, amount, kind, category FROM transactions WHERE kind = 'adjustment'").fetchone()
+    assert row == ("credit", 17000000, "adjustment", "Balance adjustment")
+    month = client.get("/api/app/summary?month=2026-12").json()["month"]
+    assert month["UZS"]["income_total"] == 0.0
+
+
+def test_set_cash_balance_down_and_same_value(client, db_path):
+    client.post("/api/app/balances/Cash UZS", json={"amount": 150000})
+    body = client.post("/api/app/balances/Cash UZS", json={"amount": 100000}).json()
+    assert {b["account"]: b["amount"] for b in body["balances"]}["Cash UZS"] == 100000.0
+
+    again = client.post("/api/app/balances/Cash UZS", json={"amount": 100000})
+    assert again.status_code == 200
+    conn = sqlite3.connect(db_path)
+    assert conn.execute("SELECT COUNT(*) FROM transactions WHERE kind = 'adjustment'").fetchone() == (2,)
+
+
+def test_card_balance_cannot_be_set(client):
+    resp = client.post("/api/app/balances/***1111", json={"amount": 5})
+
+    assert resp.status_code == 400
+
+
+def test_unknown_account_balance_is_404(client):
+    assert client.post("/api/app/balances/Nope", json={"amount": 5}).status_code == 404
+
+
 def test_invalid_entry_is_400(client):
     resp = client.post("/api/app/entries", json={
         "kind": "expense", "amount": -5, "currency": "UZS", "account": "Cash UZS"})

@@ -120,6 +120,16 @@ def test_existing_category_is_kept(db_path):
     assert _row(db_path, debit) == ("transfer", credit, "Savings")
 
 
+@pytest.mark.parametrize("cash_side", ["debit", "credit"])
+def test_cash_rows_are_never_auto_linked(db_path, cash_side):
+    card_side = "credit" if cash_side == "debit" else "debit"
+    cash = _insert(db_path, cash_side, 1000000, "Cash UZS", "2026-12-02 18:56")
+    card = _insert(db_path, card_side, 1000000, "***2222", "2026-12-02 18:57")
+
+    assert asyncio.run(link_transfer(card)) is None
+    assert asyncio.run(link_transfer(cash)) is None
+
+
 def test_link_all_transfers_is_idempotent(db_path):
     _insert(db_path, "debit", 1000000, "***1111", "2026-12-02 18:56")
     _insert(db_path, "credit", 1000000, "***2222", "2026-12-02 18:57")

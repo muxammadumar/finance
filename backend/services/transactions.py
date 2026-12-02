@@ -211,7 +211,7 @@ async def get_uncategorized() -> List[Dict[str, Any]]:
 # Moves between the user's own cards (backend/services/transfers.py) and
 # currency exchanges (e.g. UZS card -> Cash USD) are neither spending nor
 # income: money only changes place or currency.
-COUNTED_ONLY = "COALESCE(kind, '') NOT IN ('transfer', 'exchange')"
+COUNTED_ONLY = "COALESCE(kind, '') NOT IN ('transfer', 'exchange', 'adjustment')"
 # Amounts are only ever summed within one currency.
 DEFAULT_CURRENCY = "UZS"
 
