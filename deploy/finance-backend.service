@@ -12,7 +12,10 @@ User=root
 WorkingDirectory=/opt/finance
 StateDirectory=finance
 StateDirectoryMode=0700
-# HOST must stay 127.0.0.1 here: the API has no auth and serves bank data.
+# The API has no auth and serves bank data. On bandly HOST=0.0.0.0 so Caddy
+# (Docker, bandly_sites) can reach it; ufw allows port 8000 only from
+# 172.20.0.0/16 and Caddy forwards only /api/ingest/sms (deploy/fin.caddy).
+# Anywhere without that firewall, keep HOST=127.0.0.1.
 EnvironmentFile=/etc/finance/backend.env
 Environment=PYTHONUNBUFFERED=1
 ExecStart=/opt/finance/.venv/bin/python -m backend.main

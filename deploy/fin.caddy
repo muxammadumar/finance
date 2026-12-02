@@ -1,0 +1,24 @@
+# Public entry for the finance tracker. Lives on the server as
+# /opt/caddy-sites/finance.caddy, imported by the bandly Caddy
+# (`import /etc/caddy/sites/*.caddy`). After editing:
+#
+#   docker exec bandly-caddy-1 caddy validate --config /etc/caddy/Caddyfile
+#   docker exec bandly-caddy-1 caddy reload --config /etc/caddy/Caddyfile
+#
+# Only the token-guarded SMS ingest route is exposed. The rest of the API
+# has no auth and serves bank data, so everything else is a 404.
+# The backend runs on the host; Caddy reaches it via the bandly_sites
+# gateway, which ufw allows to port 8000 and nothing else does.
+
+fin.bandli.uz {
+	handle /api/ingest/sms {
+		request_body {
+			max_size 8KB
+		}
+		reverse_proxy 172.20.0.1:8000
+	}
+
+	handle {
+		respond 404
+	}
+}
