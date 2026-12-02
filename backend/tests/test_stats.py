@@ -1,0 +1,253 @@
+"""Tests for the Stats screen: monthly flows, categories, merchants, pace, net worth, USD rate."""
+
+from __future__ import annotations
+
+import asyncio
+import sqlite3
+from datetime import date
+
+import pytest
+
+from backend.services import fx, stats
+from backend.tests.test_webapp import _insert, client, db_path  # noqa: F401 (fixtures)
+
+UZS = 100  # tiyin per sum
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+# ---------------------------------------------------------------------------
+# Monthly flows and savings rate
+# ---------------------------------------------------------------------------
+
+def test_flows_start_at_the_first_month_with_data(db_path):  # noqa: F811
+    _insert(db_path, "credit", 10_000_000 * UZS, timestamp="2026-11-05 10:00", category="Salary")
+    _insert(db_path, "debit", 4_000_000 * UZS, timestamp="2026-11-20 10:00", category="Groceries")
+    _insert(db_path, "debit", 1_000_000 * UZS, timestamp="2026-12-02 10:00", category="Taxi")
+
+    flows = run(stats.monthly_flows(2026, 12))
+
+    assert [m["month"] for m in flows] == ["2026-11", "2026-12"]
+    assert flows[0] == {"month": "2026-11", "income": 10_000_000.0, "spending": 4_000_000.0,
+                        "net": 6_000_000.0, "savings_rate": 0.6}
+    assert flows[1]["savings_rate"] is None  # no income yet: no rate, not -100%
+
+
+def test_flows_cover_at_most_six_months(db_path):  # noqa: F811
+    for month in range(1, 13):
+        _insert(db_path, "debit", 1_000 * UZS, timestamp="2026-%02d-10 10:00" % month)
+
+    flows = run(stats.monthly_flows(2026, 12))
+
+    assert [m["month"] for m in flows] == ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"]
+
+
+def test_flows_leave_out_transfers_and_the_split_off_part(db_path):  # noqa: F811
+    tx = _insert(db_path, "debit", 300_000 * UZS, timestamp="2026-12-02 10:00", category="Food & Cafes")
+    _insert(db_path, "debit", 500_000 * UZS, timestamp="2026-12-02 11:00")
+    conn = sqlite3.connect(db_path)
+    conn.execute("UPDATE transactions SET shared_amount = ? WHERE id = ?", (200_000 * UZS, tx))
+    conn.execute("UPDATE transactions SET kind = 'transfer' WHERE id != ?", (tx,))
+    conn.commit()
+    conn.close()
+
+    assert run(stats.monthly_flows(2026, 12))[0]["spending"] == 100_000.0
+
+
+# ---------------------------------------------------------------------------
+# Categories against last month
+# ---------------------------------------------------------------------------
+
+def test_categories_compare_with_last_month(db_path):  # noqa: F811
+    _insert(db_path, "debit", 200_000 * UZS, timestamp="2026-11-10 10:00", category="Taxi")
+    _insert(db_path, "debit", 300_000 * UZS, timestamp="2026-12-02 10:00", category="Taxi")
+    _insert(db_path, "debit", 50_000 * UZS, timestamp="2026-12-02 10:00", category="Health")
+
+    result = run(stats.category_changes(2026, 12))
+
+    assert result["has_last"] is True
+    assert result["compared_days"] is None
+    assert result["rows"] == [
+        {"category": "Taxi", "this": 300_000.0, "last": 200_000.0},
+        {"category": "Health", "this": 50_000.0, "last": 0.0},
+    ]
+
+
+def test_categories_have_no_last_month_before_the_data_starts(db_path):  # noqa: F811
+    _insert(db_path, "debit", 300_000 * UZS, timestamp="2026-12-02 10:00", category="Taxi")
+
+    result = run(stats.category_changes(2026, 12))
+
+    assert result["has_last"] is False
+    assert result["rows"] == [{"category": "Taxi", "this": 300_000.0, "last": None}]
+
+
+def test_current_month_is_compared_with_the_same_days_of_last_month(db_path):  # noqa: F811
+    _insert(db_path, "debit", 100_000 * UZS, timestamp="2026-11-02 10:00", category="Taxi")
+    _insert(db_path, "debit", 900_000 * UZS, timestamp="2026-11-20 10:00", category="Taxi")
+    _insert(db_path, "debit", 150_000 * UZS, timestamp="2026-12-03 10:00", category="Taxi")
+
+    result = run(stats.category_changes(2026, 12, until_day=3))
+
+    assert result["compared_days"] == 3
+    assert result["rows"] == [{"category": "Taxi", "this": 150_000.0, "last": 100_000.0}]
+
+
+def test_categories_include_one_that_stopped(db_path):  # noqa: F811
+    _insert(db_path, "debit", 90_000 * UZS, timestamp="2026-11-10 10:00", category="Rent")
+    _insert(db_path, "debit", 10_000 * UZS, timestamp="2026-12-02 10:00", category="Taxi")
+
+    rows = run(stats.category_changes(2026, 12))["rows"]
+
+    assert rows[-1] == {"category": "Rent", "this": 0.0, "last": 90_000.0}
+
+
+# ---------------------------------------------------------------------------
+# Top merchants
+# ---------------------------------------------------------------------------
+
+def test_top_merchants_by_spending_this_month(db_path):  # noqa: F811
+    for merchant, amount in (("A", 10), ("B", 50), ("B", 30), ("C", 20), ("D", 5), ("E", 1), ("F", 2)):
+        _insert(db_path, "debit", amount * 1_000 * UZS, merchant=merchant, timestamp="2026-12-02 10:00")
+    _insert(db_path, "debit", 999_000 * UZS, merchant="OLD", timestamp="2026-11-02 10:00")
+    _insert(db_path, "credit", 999_000 * UZS, merchant="EMPLOYER", timestamp="2026-12-02 10:00")
+
+    top = run(stats.top_merchants(2026, 12))
+
+    assert top == [
+        {"merchant": "B", "total": 80_000.0, "count": 2},
+        {"merchant": "C", "total": 20_000.0, "count": 1},
+        {"merchant": "A", "total": 10_000.0, "count": 1},
+        {"merchant": "D", "total": 5_000.0, "count": 1},
+        {"merchant": "F", "total": 2_000.0, "count": 1},
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Pace
+# ---------------------------------------------------------------------------
+
+def test_pace_projects_the_current_month_after_a_week():
+    pace = stats.pace(700_000.0, 2026, 12, today=date(2026, 12, 7))
+
+    assert pace == {"days": 7, "average_daily": 100_000.0, "projected": 3_100_000.0}
+
+
+def test_pace_does_not_project_from_a_few_days():
+    pace = stats.pace(300_000.0, 2026, 12, today=date(2026, 12, 3))
+
+    assert pace == {"days": 3, "average_daily": 100_000.0, "projected": None}
+
+
+def test_pace_of_a_finished_month_uses_all_its_days():
+    pace = stats.pace(3_000_000.0, 2026, 11, today=date(2026, 12, 3))
+
+    assert pace == {"days": 30, "average_daily": 100_000.0, "projected": None}
+
+
+# ---------------------------------------------------------------------------
+# Net worth
+# ---------------------------------------------------------------------------
+
+BALANCES = [
+    {"account": "***1111", "currency": "UZS", "amount": 2_000_000.0},
+    {"account": "***2222", "currency": "UZS", "amount": None},
+    {"account": "Cash UZS", "currency": "UZS", "amount": 150_000.0},
+    {"account": "Cash USD", "currency": "USD", "amount": 800.0},
+]
+
+
+def test_net_worth_converts_dollars_at_the_rate():
+    worth = stats.net_worth(BALANCES, {"rate": 12_500.0, "date": "2026-12-03"})
+
+    assert worth == {
+        "cards": 2_000_000.0, "cash_uzs": 150_000.0, "usd": 800.0,
+        "rate": 12_500.0, "rate_date": "2026-12-03", "total": 12_150_000.0,
+    }
+
+
+def test_net_worth_without_a_rate_has_no_single_total():
+    worth = stats.net_worth(BALANCES, None)
+
+    assert worth["total"] is None
+    assert worth["usd"] == 800.0
+
+
+def test_net_worth_with_no_dollars_needs_no_rate():
+    worth = stats.net_worth(BALANCES[:3], None)
+
+    assert worth["total"] == 2_150_000.0
+
+
+# ---------------------------------------------------------------------------
+# USD rate (Central Bank of Uzbekistan)
+# ---------------------------------------------------------------------------
+
+CBU_SAMPLE = [{"Ccy": "USD", "Rate": "12650.45", "Date": "03.12.2026", "Nominal": "1"}]
+
+
+def test_parse_cbu_rate():
+    assert fx.parse_cbu(CBU_SAMPLE) == {"rate": 12650.45, "date": "2026-12-03"}
+
+
+@pytest.mark.parametrize("payload", [[], {}, [{"Ccy": "USD"}], [{"Rate": "x", "Date": "03.12.2026"}], None])
+def test_parse_cbu_rejects_unexpected_shapes(payload):
+    assert fx.parse_cbu(payload) is None
+
+
+def test_rate_is_cached_and_kept_when_the_bank_fails(monkeypatch):
+    calls = []
+
+    async def fetch_ok():
+        calls.append(1)
+        return CBU_SAMPLE
+
+    async def fetch_fail():
+        raise OSError("down")
+
+    monkeypatch.setattr(fx, "_cache", None)
+    monkeypatch.setattr(fx, "_fetch", fetch_ok)
+    assert run(fx.usd_rate(now=1000.0))["rate"] == 12650.45
+    assert run(fx.usd_rate(now=1001.0))["rate"] == 12650.45
+    assert len(calls) == 1  # the second call is served from the cache
+
+    monkeypatch.setattr(fx, "_fetch", fetch_fail)
+    stale = run(fx.usd_rate(now=1000.0 + fx.CACHE_SECONDS + 1))
+    assert stale["rate"] == 12650.45  # the last good rate beats none
+
+
+def test_rate_is_none_when_never_fetched(monkeypatch):
+    async def fetch_fail():
+        raise OSError("down")
+
+    monkeypatch.setattr(fx, "_cache", None)
+    monkeypatch.setattr(fx, "_fetch", fetch_fail)
+
+    assert run(fx.usd_rate(now=1.0)) is None
+
+
+# ---------------------------------------------------------------------------
+# Endpoint
+# ---------------------------------------------------------------------------
+
+def test_stats_endpoint(client, db_path, monkeypatch):  # noqa: F811
+    async def rate():
+        return {"rate": 12_500.0, "date": "2026-12-03"}
+
+    monkeypatch.setattr(fx, "usd_rate", rate)
+    _insert(db_path, "debit", 100_000 * UZS, timestamp="2026-12-02 10:00", category="Taxi", balance=2_000_000 * UZS)
+
+    body = client.get("/api/app/stats?month=2026-12").json()
+
+    assert body["month"] == "2026-12"
+    assert body["flows"][-1]["spending"] == 100_000.0
+    assert body["categories"]["rows"][0]["category"] == "Taxi"
+    assert body["merchants"][0]["merchant"] == "CAFE"
+    assert body["pace"]["average_daily"] > 0
+    assert body["net_worth"]["total"] == 2_000_000.0
+
+
+def test_stats_endpoint_needs_auth(client):  # noqa: F811
+    assert client.get("/api/app/stats", headers={"Authorization": ""}).status_code == 401

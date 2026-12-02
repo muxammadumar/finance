@@ -9,6 +9,7 @@ import type {
   NewIou,
   PersonHistory,
   Share,
+  Stats,
   Summary,
   Transaction,
   TransactionFilters,
@@ -32,6 +33,7 @@ export function useFinance() {
   const client = api()
   return {
     summary: (month: string) => client<Summary>('/summary', { query: { month } }),
+    stats: (month: string) => client<Stats>('/stats', { query: { month } }),
     transactions: (filters: TransactionFilters) =>
       client<TransactionPage>('/transactions', { query: { ...filters } }),
     updateTransaction: (id: number, patch: { category?: string | null, notes?: string | null }) =>

@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from backend.api.webapp_auth import require_owner
 from backend.bot.notifications import EXPENSE_CATEGORIES, INCOME_CATEGORIES
-from backend.services import debts, reports
+from backend.services import debts, fx, reports, stats
 from backend.services import transactions as svc
 from backend.services.accounts import get_accounts, is_card
 from backend.services.ai_entry import TASHKENT, TIMESTAMP_FORMAT, AIEntryError, build_entry
@@ -74,6 +74,29 @@ async def summary(month: Optional[str] = None):
         "daily": await reports.daily_spending(year, month_num),
         "balances": await reports.balances(get_accounts()),
         "debts": await debts.person_balances(),
+    }
+
+
+def _running_day(year: int, month: int) -> Optional[int]:
+    """Today's day of the month if *month* is the current one, else None."""
+    now = _now()
+    return now.day if (now.year, now.month) == (year, month) else None
+
+
+@router.get("/stats")
+async def stats_view(month: Optional[str] = None):
+    """The Stats tab: six months of flows, this month in detail, net worth now."""
+    year, month_num = _parse_month(month)
+    flows = await stats.monthly_flows(year, month_num)
+    this_month = next((f for f in flows if f["month"] == "%04d-%02d" % (year, month_num)), None)
+    spending = this_month["spending"] if this_month else 0.0
+    return {
+        "month": "%04d-%02d" % (year, month_num),
+        "flows": flows,
+        "categories": await stats.category_changes(year, month_num, until_day=_running_day(year, month_num)),
+        "merchants": await stats.top_merchants(year, month_num),
+        "pace": stats.pace(spending, year, month_num, _now().date()),
+        "net_worth": stats.net_worth(await reports.balances(get_accounts()), await fx.usd_rate()),
     }
 
 

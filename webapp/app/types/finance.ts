@@ -126,3 +126,45 @@ export interface NewIou {
   currency: Currency
   note?: string | null
 }
+
+// --- Stats tab (UZS; dollars only in net worth) -----------------------------
+
+export interface MonthFlow {
+  month: string
+  income: number
+  spending: number
+  net: number
+  /** net / income; null with no income that month. */
+  savings_rate: number | null
+}
+
+export interface CategoryChange {
+  category: string
+  this: number
+  /** null when last month is before the data starts. */
+  last: number | null
+}
+
+export interface MerchantTotal {
+  merchant: string
+  total: number
+  count: number
+}
+
+export interface Stats {
+  month: string
+  flows: MonthFlow[]
+  /** compared_days: last month cut to this many days (a month still running). */
+  categories: { has_last: boolean, compared_days: number | null, rows: CategoryChange[] }
+  merchants: MerchantTotal[]
+  pace: { days: number, average_daily: number, projected: number | null }
+  net_worth: {
+    cards: number
+    cash_uzs: number
+    usd: number
+    rate: number | null
+    rate_date: string | null
+    /** null when there are dollars but no rate to convert them. */
+    total: number | null
+  }
+}

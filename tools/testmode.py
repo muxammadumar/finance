@@ -200,6 +200,8 @@ SEED_SPENDING = (
     ("Shopping", ("Mall Store", "Online Shop"), 100_000, 900_000, 0.08),
     ("Bills & Utilities", ("Power Co", "Mobile Op"), 80_000, 300_000, 0.05),
 )
+SEED_CARD_BALANCES = (3_400_000, 760_000)
+SEED_CASH_USD = 800
 SEED_DEBTS = (("Friend A", 250_000, "lunch"), ("Friend B", -40_000, "taxi"))
 
 
@@ -243,6 +245,19 @@ def seed_database(work_db: Path = WORK_DB, today: Optional[datetime] = None, see
             "INSERT INTO transactions (type, description, amount, currency, card, merchant, "
             "timestamp, raw_message, category) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             seed_rows(now, random.Random(seed)),
+        )
+        # Card balances as a bank would report them, and some dollars in cash.
+        for card, balance in zip(SEED_CARDS, SEED_CARD_BALANCES):
+            conn.execute(
+                "UPDATE transactions SET balance = ? WHERE id = "
+                "(SELECT id FROM transactions WHERE card = ? ORDER BY timestamp DESC, id DESC LIMIT 1)",
+                (balance * 100, card),
+            )
+        conn.execute(
+            "INSERT INTO transactions (type, description, amount, currency, card, merchant, timestamp, "
+            "raw_message, kind, category) VALUES ('credit', 'Seed', ?, 'USD', 'Cash USD', 'Balance set', ?, "
+            "'seed', 'adjustment', 'Balance adjustment')",
+            (SEED_CASH_USD * 100, stamp),
         )
         conn.executemany(
             "INSERT INTO debt_entries (person, amount, currency, note, timestamp) VALUES (?, ?, 'UZS', ?, ?)",
