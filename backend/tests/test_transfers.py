@@ -142,6 +142,23 @@ def test_monthly_summary_excludes_transfers(db_path):
     assert summary["tx_count"] == 1
 
 
+def test_analytics_exclude_currency_exchange(db_path):
+    sold = _insert(db_path, "debit", 965600000, "***1111", "2026-12-02 16:10", merchant="BANK")
+    bought = _insert(db_path, "credit", 80000, "Cash USD", "2026-12-02 16:10", currency="USD")
+    _insert(db_path, "debit", 250000, "***1111", "2026-12-02 20:00", merchant="SHOP")
+    conn = sqlite3.connect(db_path)
+    conn.execute("UPDATE transactions SET kind = 'exchange' WHERE id IN (?, ?)", (sold, bought))
+    conn.commit()
+    conn.close()
+
+    summary = asyncio.run(tx_svc.get_monthly_summary(2026, 12))
+    merchants = asyncio.run(tx_svc.get_spending_by_merchant())
+
+    assert summary["total_debit"] == 2500.00
+    assert summary["total_credit"] == 0.0
+    assert merchants == [{"merchant": "SHOP", "total": 2500.00}]
+
+
 def test_spending_by_merchant_and_daily_exclude_transfers(db_path):
     _insert(db_path, "debit", 1000000, "***1111", "2026-12-02 18:56", merchant="UZCARD TO VISA")
     credit = _insert(db_path, "credit", 1000000, "***2222", "2026-12-02 18:57")

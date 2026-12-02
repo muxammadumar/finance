@@ -133,9 +133,10 @@ async def get_uncategorized() -> List[Dict[str, Any]]:
 # Analytics
 # ---------------------------------------------------------------------------
 
-# Moves between the user's own cards are neither spending nor income
-# (see backend/services/transfers.py).
-_NOT_TRANSFER = "COALESCE(kind, '') != 'transfer'"
+# Moves between the user's own cards (backend/services/transfers.py) and
+# currency exchanges (e.g. UZS card -> Cash USD) are neither spending nor
+# income: money only changes place or currency.
+_NOT_TRANSFER = "COALESCE(kind, '') NOT IN ('transfer', 'exchange')"
 
 async def get_monthly_summary(year: int, month: int) -> Dict[str, Any]:
     """Aggregate debit/credit totals for a given year-month."""
