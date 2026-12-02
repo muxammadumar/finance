@@ -12,3 +12,5 @@ BOT_TOKEN = os.getenv("BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
 HOST = os.getenv("HOST", "0.0.0.0")
 PORT = int(os.getenv("PORT", "8000"))
+# Shared secret for POST /api/ingest/sms. Empty disables the endpoint.
+INGEST_TOKEN = os.getenv("INGEST_TOKEN", "")

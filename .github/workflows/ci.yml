@@ -28,7 +28,7 @@ jobs:
         run: pip install -r scraper/requirements.txt -r backend/requirements.txt
 
       - name: Test
-        run: python -m pytest -q scraper/tests
+        run: python -m pytest -q scraper/tests backend/tests
 
       - name: Backend wiring check
         # Imports the app, registers the bot handlers and runs migrations
