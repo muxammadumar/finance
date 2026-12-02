@@ -4,7 +4,12 @@ import type { Balance } from '~/types/finance'
 
 const month = useState('month', () => currentMonth())
 const finance = useFinance()
-const { data: summary, error, status } = useAsyncData('summary', () => finance.summary(month.value), { watch: [month] })
+const { data: loaded, error, status } = useAsyncData('summary', () => finance.summary(month.value), { watch: [month] })
+// Only the summary of the month in the title; while another loads, the skeleton shows.
+const summary = computed(() => {
+  const s = loaded.value
+  return s && `${s.year}-${String(s.month_number).padStart(2, '0')}` === month.value ? s : undefined
+})
 
 const TOP_CATEGORIES = 6
 const DEBT_ROWS = 4
@@ -29,7 +34,7 @@ const debts = computed(() => summary.value?.debts.slice(0, DEBT_ROWS) ?? [])
 const editing = ref<Balance | null>(null)
 
 function onBalanceSaved(balances: Balance[]) {
-  if (summary.value) summary.value = { ...summary.value, balances }
+  if (loaded.value) loaded.value = { ...loaded.value, balances }
   editing.value = null
 }
 </script>
@@ -100,7 +105,7 @@ function onBalanceSaved(balances: Balance[]) {
       </AppSection>
     </template>
 
-    <div v-else-if="status === 'pending'" class="mx-4 h-[230px] rounded-[var(--radius-card)] bg-tg-section" aria-label="Loading" />
+    <div v-else-if="status === 'pending'" class="mx-4 h-[230px] rounded-[var(--radius-card)] bg-tg-section" role="status" aria-label="Loading" />
 
     <CashSheet v-if="editing" :balance="editing" @close="editing = null" @saved="onBalanceSaved" />
   </div>

@@ -11,7 +11,7 @@ const hue = computed(() => {
 
 <template>
   <span class="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[15px] font-semibold"
-        :style="{ background: `hsl(${hue} 60% 55% / 0.16)`, color: `hsl(${hue} 55% 42%)` }"
+        :style="{ background: `hsl(${hue} 60% 55% / 0.16)`, color: `hsl(${hue} 55% var(--avatar-ink))` }"
         aria-hidden="true">
     {{ name.trim().charAt(0).toUpperCase() }}
   </span>

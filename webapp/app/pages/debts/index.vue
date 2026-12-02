@@ -13,6 +13,7 @@ const owedTotal = computed(() => owed.value.filter((d) => d.currency === 'UZS').
 const owingTotal = computed(() => owing.value.filter((d) => d.currency === 'UZS').reduce((s, d) => s - d.amount, 0))
 
 const person = ref('')
+const DIRECTIONS = [{ value: 'owes_me', label: 'They owe me' }, { value: 'i_owe', label: 'I owe them' }] as const
 const direction = ref<'owes_me' | 'i_owe'>('owes_me')
 const amountText = ref('')
 const currency = ref<Currency>('UZS')
@@ -62,18 +63,13 @@ async function add() {
         <PersonAvatar :name="d.person" />
         <span class="min-w-0 flex-1 truncate text-[15px]">{{ d.person }}</span>
         <span class="num text-[15px] font-semibold" :class="d.amount > 0 ? 'text-income' : ''">{{ formatCompact(d.amount, d.currency) }}</span>
-        <svg viewBox="0 0 24 24" class="h-4 w-4 text-muted" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5l7 7-7 7" /></svg>
+        <svg viewBox="0 0 24 24" class="h-4 w-4 text-muted" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
       </NuxtLink>
     </AppSection>
 
     <AppSection title="Add a debt" footer="For money owed with nothing moving now. A loan paid from a card: open that transaction instead.">
       <div class="space-y-4 p-4">
-        <div class="grid grid-cols-2 gap-1 rounded-[10px] bg-fill p-1">
-          <button v-for="opt in [{ v: 'owes_me', l: 'They owe me' }, { v: 'i_owe', l: 'I owe them' }] as const" :key="opt.v"
-                  class="rounded-[8px] py-2 text-[14px] font-medium"
-                  :class="direction === opt.v ? 'bg-tg-section shadow-[0_1px_2px_rgb(0_0_0/0.08)]' : 'text-muted'"
-                  @click="direction = opt.v">{{ opt.l }}</button>
-        </div>
+        <SegmentedControl v-model="direction" :options="DIRECTIONS" label="Who owes whom" />
         <div>
           <label class="field-label" for="debt-person">Name</label>
           <input id="debt-person" v-model="person" class="field" placeholder="Javohir">

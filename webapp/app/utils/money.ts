@@ -3,6 +3,7 @@
 // strings ("YYYY-MM-DD HH:MM"), never converted between time zones here.
 
 const NUMBER = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const WHOLE = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
@@ -16,8 +17,10 @@ export interface MoneyOptions {
   type?: TxType
 }
 
+/** Exact money: 359,000 UZS; cents only when there are some (20.50 USD). */
 export function formatMoney(amount: number, currency: string, options: MoneyOptions = {}): string {
-  const text = `${NUMBER.format(Math.abs(amount))} ${currency}`
+  const value = Math.abs(amount)
+  const text = `${(Number.isInteger(value) ? WHOLE : NUMBER).format(value)} ${currency}`
   if (!options.signed) return text
   return `${options.type === 'debit' ? MINUS : '+'}${text}`
 }
@@ -79,6 +82,15 @@ export function dayLabel(day: string, now: Date = new Date()): string {
   if (day === yesterday) return 'Yesterday'
   const [, m, d] = day.split('-').map(Number)
   return `${d} ${MONTHS[m! - 1]}`
+}
+
+/** "Today, 12:00", "14 November, 19:40", "31 December 2025, 23:59". */
+export function formatWhen(timestamp: string, now: Date = new Date()): string {
+  const day = timestamp.slice(0, 10)
+  const time = timestamp.slice(11, 16)
+  const label = dayLabel(day, now)
+  const year = Number(day.slice(0, 4))
+  return `${year === now.getFullYear() ? label : `${label} ${year}`}, ${time}`
 }
 
 export interface DayGroup<T> {

@@ -12,13 +12,23 @@ const error = ref('')
 const busy = ref(false)
 const notes = ref(props.tx.notes ?? '')
 const panel = ref<'none' | 'split' | 'debt'>('none')
+const showCategories = ref(!props.tx.category)
+useEscapeKey(() => emit('close'))
 
 const categories = computed(() =>
   props.tx.type === 'credit' ? props.meta.income_categories : props.meta.expense_categories,
 )
 const myShare = computed(() => props.tx.amount - (props.tx.shared_amount ?? 0))
 
-async function run(action: () => Promise<Transaction>) {
+// Writes go one after another, so an older response never lands on a newer one.
+let queue: Promise<void> = Promise.resolve()
+
+function run(action: () => Promise<Transaction>): Promise<void> {
+  queue = queue.then(() => perform(action))
+  return queue
+}
+
+async function perform(action: () => Promise<Transaction>) {
   busy.value = true
   error.value = ''
   try {
@@ -29,14 +39,16 @@ async function run(action: () => Promise<Transaction>) {
   } catch (e: unknown) {
     errorFeedback()
     error.value = apiError(e)
+    notes.value = props.tx.notes ?? ''
   } finally {
     busy.value = false
   }
 }
 
-function setCategory(category: string) {
+async function setCategory(category: string) {
   tapFeedback()
-  run(() => finance.updateTransaction(props.tx.id, { category }))
+  await run(() => finance.updateTransaction(props.tx.id, { category }))
+  if (!error.value) showCategories.value = false
 }
 
 function saveNotes() {
@@ -83,16 +95,17 @@ function submitDebt() {
 
 <template>
   <div class="fixed inset-0 z-30 flex flex-col justify-end bg-black/40" @click.self="emit('close')">
-    <div class="max-h-[88dvh] overflow-y-auto rounded-t-2xl bg-tg-secondary pb-[calc(16px+env(safe-area-inset-bottom))]">
-      <div class="flex justify-center pt-2"><div class="h-1 w-10 rounded-full bg-tg-hint/40" /></div>
+    <div class="max-h-[88dvh] overflow-y-auto rounded-t-2xl bg-tg-secondary pb-[calc(16px+env(safe-area-inset-bottom))]"
+         role="dialog" aria-modal="true" aria-labelledby="tx-sheet-title">
+      <div class="flex justify-center pt-2"><div class="h-1 w-10 rounded-full bg-tg-hint/40" aria-hidden="true" /></div>
 
       <div class="px-5 pb-4 pt-3 text-center">
-        <div class="text-[28px] font-semibold tabular-nums" :class="tx.type === 'credit' ? 'text-income' : ''">
+        <div id="tx-sheet-title" class="num text-[28px] font-bold tracking-[-0.02em]" :class="tx.type === 'credit' ? 'text-income' : ''">
           {{ formatMoney(tx.amount, tx.currency, { signed: true, type: tx.type }) }}
         </div>
         <div class="mt-1 text-[15px]">{{ tx.merchant || tx.description }}</div>
         <div class="text-[13px] text-muted">
-          {{ tx.timestamp }} · {{ tx.card }}<template v-if="tx.balance !== null"> · balance {{ formatMoney(tx.balance, tx.currency) }}</template>
+          {{ formatWhen(tx.timestamp) }} · {{ tx.card }}<template v-if="tx.balance !== null"> · balance {{ formatMoney(tx.balance, tx.currency) }}</template>
         </div>
         <div v-if="tx.shared_amount" class="mt-1 text-[13px] text-muted">
           Split: others owe {{ formatMoney(tx.shared_amount, tx.currency) }}, your share {{ formatMoney(myShare, tx.currency) }}
@@ -112,54 +125,67 @@ function submitDebt() {
       </AppSection>
 
       <template v-else>
-        <AppSection title="Category">
-          <div class="flex flex-wrap gap-2 p-3">
+        <AppSection>
+          <button type="button" class="flex min-h-12 w-full items-center gap-3 px-4 text-left"
+                  :aria-expanded="showCategories" @click="showCategories = !showCategories">
+            <span class="w-20 shrink-0 text-muted">Category</span>
+            <span class="min-w-0 flex-1 truncate text-right">{{ tx.category ?? 'None' }}</span>
+            <svg viewBox="0 0 24 24" class="h-4 w-4 shrink-0 text-muted transition-transform" :class="showCategories ? 'rotate-90' : ''"
+                 fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+          </button>
+          <div v-if="showCategories" class="flex flex-wrap gap-2 px-4 pb-4">
             <button
               v-for="category in categories"
               :key="category"
-              class="rounded-full px-3 py-1.5 text-[14px]"
-              :class="tx.category === category ? 'bg-ink text-tg-bg' : 'bg-tg-secondary'"
+              type="button"
+              class="min-h-11 rounded-full px-4 text-[14px] transition-colors"
+              :class="tx.category === category ? 'bg-ink text-tg-bg' : 'bg-fill'"
+              :aria-pressed="tx.category === category"
               :disabled="busy"
               @click="setCategory(category)"
             >
               {{ category }}
             </button>
           </div>
+          <label class="flex min-h-12 items-center gap-3 border-t border-tg-separator px-4">
+            <span class="w-20 shrink-0 text-muted">Note</span>
+            <input v-model="notes" class="min-h-11 min-w-0 flex-1 text-right" placeholder="Add a note" maxlength="200" @blur="saveNotes">
+          </label>
         </AppSection>
 
-        <AppSection title="Note">
-          <input v-model="notes" class="w-full px-4 py-3" placeholder="Add a note" maxlength="200" @blur="saveNotes">
-        </AppSection>
-
-        <AppSection title="Actions">
-          <button v-if="tx.type === 'debit'" class="block w-full border-b border-tg-separator px-4 py-3 text-left text-tg-link"
-                  @click="panel = panel === 'split' ? 'none' : 'split'">
-            ✂️ Split with people
+        <AppSection>
+          <button v-if="tx.type === 'debit'" type="button" class="flex min-h-12 w-full items-center justify-between px-4 text-left"
+                  :aria-expanded="panel === 'split'" @click="panel = panel === 'split' ? 'none' : 'split'">
+            Split with people
+            <svg viewBox="0 0 24 24" class="h-4 w-4 text-muted transition-transform" :class="panel === 'split' ? 'rotate-90' : ''"
+                 fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
           </button>
-          <div v-if="panel === 'split'" class="space-y-2 border-b border-tg-separator px-4 py-3">
-            <input v-model="splitNames" class="w-full field px-3 py-2" placeholder="Names, e.g. Ali, Temur, Javohir">
-            <label class="flex items-center gap-2 text-[14px]">
-              <input v-model="includeMe" type="checkbox"> I'm in it too (equal shares)
+          <div v-if="panel === 'split'" class="space-y-2 px-4 pb-4">
+            <input v-model="splitNames" class="field" placeholder="Names, e.g. Ali, Temur, Javohir" aria-label="Names, separated by commas">
+            <label class="flex min-h-11 items-center gap-3 text-[14px]">
+              <input v-model="includeMe" type="checkbox" class="h-5 w-5 accent-current"> I'm in it too (equal shares)
             </label>
             <div v-for="share in shares" :key="share.person" class="flex items-center justify-between gap-3">
               <span>{{ share.person }} owes</span>
               <input v-model="splitAmounts[share.person]" inputmode="decimal"
-                     class="w-36 field px-3 py-1.5 text-right"
+                     class="field num w-36 text-right" :aria-label="`${share.person} owes`"
                      :placeholder="formatMoney(equalShare, tx.currency)">
             </div>
             <button class="btn-primary w-full"
                     :disabled="busy || shares.length === 0" @click="submitSplit">
-              Split
+              Split between {{ shares.length + (includeMe ? 1 : 0) || '…' }}
             </button>
           </div>
 
-          <button class="block w-full border-b border-tg-separator px-4 py-3 text-left text-tg-link"
-                  @click="panel = panel === 'debt' ? 'none' : 'debt'">
-            🤝 Loan or repayment with someone
+          <button type="button" class="flex min-h-12 w-full items-center justify-between border-t border-tg-separator px-4 text-left"
+                  :aria-expanded="panel === 'debt'" @click="panel = panel === 'debt' ? 'none' : 'debt'">
+            Loan or repayment
+            <svg viewBox="0 0 24 24" class="h-4 w-4 text-muted transition-transform" :class="panel === 'debt' ? 'rotate-90' : ''"
+                 fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
           </button>
-          <div v-if="panel === 'debt'" class="space-y-2 border-b border-tg-separator px-4 py-3">
-            <input v-model="debtPerson" class="w-full field px-3 py-2" placeholder="Name">
-            <select v-model="debtType" class="w-full field px-3 py-2">
+          <div v-if="panel === 'debt'" class="space-y-2 px-4 pb-4">
+            <input v-model="debtPerson" class="field" placeholder="Name" aria-label="Name">
+            <select v-model="debtType" class="field" aria-label="What it was">
               <option v-for="option in debtOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
             </select>
             <button class="btn-primary w-full"
@@ -168,15 +194,15 @@ function submitDebt() {
             </button>
           </div>
 
-          <button class="block w-full px-4 py-3 text-left text-tg-link" :disabled="busy"
+          <button type="button" class="flex min-h-12 w-full items-center border-t border-tg-separator px-4 text-left" :disabled="busy"
                   @click="run(() => finance.setTransfer(tx.id, true))">
-            ↔️ Mark as transfer between my accounts
+            Mark as transfer between my accounts
           </button>
         </AppSection>
       </template>
 
       <div class="px-3">
-        <button class="w-full rounded-xl bg-tg-section py-3 font-medium text-tg-link" @click="emit('close')">
+        <button class="min-h-11 w-full rounded-xl bg-tg-section py-3 font-medium" @click="emit('close')">
           Done
         </button>
       </div>

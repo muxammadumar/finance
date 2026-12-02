@@ -23,15 +23,6 @@ function api() {
   })
 }
 
-/** The backend's error message if it sent one, else a generic one. */
-export function apiError(error: unknown): string {
-  if (error && typeof error === 'object' && 'data' in error) {
-    const data = (error as { data?: { detail?: unknown } }).data
-    if (typeof data?.detail === 'string') return data.detail
-  }
-  return 'Something went wrong. Please try again.'
-}
-
 /** Accounts and category lists; fetched once and shared across pages. */
 export function useMeta() {
   return useAsyncData('meta', () => api()<Meta>('/meta'))

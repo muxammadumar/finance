@@ -4,6 +4,7 @@ import {
   dayLabel,
   formatCompact,
   formatMoney,
+  formatWhen,
   groupByDay,
   monthLabel,
   nowTimestamp,
@@ -16,13 +17,34 @@ describe('formatMoney', () => {
     expect(formatMoney(14100000.8, 'UZS')).toBe('14,100,000.80 UZS')
   })
 
+  it('drops .00 from whole amounts', () => {
+    expect(formatMoney(359000, 'UZS')).toBe('359,000 UZS')
+  })
+
   it('adds a sign when asked', () => {
-    expect(formatMoney(2500, 'UZS', { signed: true, type: 'debit' })).toBe('−2,500.00 UZS')
-    expect(formatMoney(1700, 'UZS', { signed: true, type: 'credit' })).toBe('+1,700.00 UZS')
+    expect(formatMoney(2500, 'UZS', { signed: true, type: 'debit' })).toBe('−2,500 UZS')
+    expect(formatMoney(1700.5, 'UZS', { signed: true, type: 'credit' })).toBe('+1,700.50 UZS')
   })
 
   it('never shows a minus for negative input unless signed', () => {
-    expect(formatMoney(-50000, 'USD')).toBe('50,000.00 USD')
+    expect(formatMoney(-50000, 'USD')).toBe('50,000 USD')
+  })
+})
+
+describe('formatWhen', () => {
+  const now = new Date(2026, 11, 3, 9, 30)
+
+  it('names today and yesterday', () => {
+    expect(formatWhen('2026-12-03 12:00', now)).toBe('Today, 12:00')
+    expect(formatWhen('2026-12-02 08:05', now)).toBe('Yesterday, 08:05')
+  })
+
+  it('gives day and month within the year', () => {
+    expect(formatWhen('2026-11-14 19:40', now)).toBe('14 November, 19:40')
+  })
+
+  it('adds the year for another year', () => {
+    expect(formatWhen('2025-12-31 23:59', now)).toBe('31 December 2025, 23:59')
   })
 })
 

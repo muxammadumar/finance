@@ -21,7 +21,9 @@
 
   /* The ledger's own roles, on top of Telegram's. */
   --color-ink: var(--color-tg-text);
-  --color-muted: var(--color-tg-hint);
+  /* Telegram's hint grey is ~3.3:1 on white; pulled 30% toward the text it
+     reaches 4.5:1 in every default theme (test/theme.test.ts). */
+  --color-muted: color-mix(in srgb, var(--color-tg-hint) 70%, var(--color-tg-text));
   --color-hue: var(--color-tg-button);
   --color-income: var(--positive);
   --color-fill: color-mix(in srgb, var(--color-tg-text) 7%, transparent);
@@ -30,10 +32,13 @@
 
 :root {
   --positive: #2e7d32;
+  /* Lightness of a person's initial on its tint (PersonAvatar). */
+  --avatar-ink: 30%;
 }
 
 :root[data-scheme="dark"] {
   --positive: #3fc07a;
+  --avatar-ink: 74%;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -45,6 +50,7 @@
     --tg-theme-hint-color: #9a9a9d;
     --tg-theme-section-separator-color: #2c2c2e;
     --positive: #3fc07a;
+    --avatar-ink: 74%;
   }
 }
 
@@ -53,64 +59,87 @@ body {
   background: var(--color-tg-secondary);
   color: var(--color-tg-text);
   font-family: var(--font-sans);
-  font-size: 15px;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
 }
 
-/* Every figure lines up digit for digit. */
-.num {
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
+/* On body, not html: rem stays 16px, so h-11 is a real 44px tap target. */
+body {
+  font-size: 15px;
 }
 
-input,
-select,
-textarea {
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  outline: none;
+/*
+ * Element defaults and the few components live in layers: unlayered rules
+ * would beat Tailwind's utilities, so a `bg-*` or `w-24` on a field would lose.
+ */
+@layer base {
+  input,
+  select,
+  textarea {
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    outline: none;
+  }
+
+  ::placeholder {
+    color: var(--color-muted);
+    opacity: 1;
+  }
+
+  :where(a, button, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-tg-text);
+    outline-offset: 2px;
+  }
+
+  button {
+    transition: opacity 120ms ease, transform 120ms ease;
+  }
+
+  button:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    button { transition: none; }
+    button:active:not(:disabled) { transform: none; }
+  }
 }
 
-button {
-  transition: opacity 120ms ease, transform 120ms ease;
-}
+@layer components {
+  /* Every figure lines up digit for digit. */
+  .num {
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+  }
 
-button:active:not(:disabled) {
-  transform: scale(0.98);
-}
+  /* The one primary action: ink fill, inverted label (near-black on light, white on dark). */
+  .btn-primary {
+    background: var(--color-tg-text);
+    color: var(--color-tg-bg);
+    border-radius: 10px;
+    font-weight: 600;
+    min-height: 46px;
+  }
 
-/* The one primary action: ink fill, inverted label (near-black on light, white on dark). */
-.btn-primary {
-  background: var(--color-tg-text);
-  color: var(--color-tg-bg);
-  border-radius: 10px;
-  font-weight: 600;
-  min-height: 46px;
-}
+  .btn-primary:disabled {
+    opacity: 0.35;
+  }
 
-.btn-primary:disabled {
-  opacity: 0.35;
-}
+  .field {
+    background: var(--color-fill);
+    border-radius: 8px;
+    padding: 10px 12px;
+    min-height: 44px;
+    width: 100%;
+  }
 
-.field {
-  background: var(--color-fill);
-  border-radius: 8px;
-  padding: 10px 12px;
-  width: 100%;
-}
-
-.field-label {
-  display: block;
-  font-size: 13px;
-  font-weight: 500;
-  margin-bottom: 6px;
-  color: var(--color-tg-hint);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  button { transition: none; }
-  button:active:not(:disabled) { transform: none; }
+  .field-label {
+    display: block;
+    font-size: 13px;
+    font-weight: 500;
+    margin-bottom: 6px;
+    color: var(--color-muted);
+  }
 }

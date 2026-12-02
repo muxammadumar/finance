@@ -14,7 +14,7 @@ onMounted(() => {
   <div class="min-h-dvh pb-[calc(64px+env(safe-area-inset-bottom))]">
     <div v-if="!inTelegram" class="mx-3 mt-6 rounded-xl bg-tg-section p-5 text-center">
       <div class="text-[17px] font-semibold">Open this from the Telegram bot</div>
-      <p class="mt-1 text-[14px] text-tg-hint">Use the menu button in the finance bot chat.</p>
+      <p class="mt-1 text-[14px] text-muted">Use the menu button in the finance bot chat.</p>
     </div>
     <template v-else>
       <NuxtPage />

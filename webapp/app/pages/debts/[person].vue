@@ -14,14 +14,17 @@ const { data: history, refresh, error: loadError } = useAsyncData(
 
 const confirming = ref<string | null>(null)
 const error = ref('')
+const settling = ref(false)
 
 async function settle(currency: string) {
+  if (settling.value) return
   if (confirming.value !== currency) {
     confirming.value = currency
     return
   }
   confirming.value = null
   error.value = ''
+  settling.value = true
   try {
     history.value = await finance.settle(name.value, currency as Currency)
     successFeedback()
@@ -29,6 +32,8 @@ async function settle(currency: string) {
     errorFeedback()
     error.value = apiError(e)
     await refresh()
+  } finally {
+    settling.value = false
   }
 }
 </script>
@@ -36,8 +41,8 @@ async function settle(currency: string) {
 <template>
   <div class="pt-4">
     <div class="px-4 pb-4">
-      <NuxtLink to="/debts" class="text-tg-link">‹ Debts</NuxtLink>
-      <h1 class="mt-2 text-[24px] font-semibold">{{ history?.person ?? name }}</h1>
+      <NuxtLink to="/debts" class="-ml-1 inline-flex min-h-11 items-center px-1 text-[15px] font-medium">‹ Debts</NuxtLink>
+      <h1 class="mt-1 text-[24px] font-semibold tracking-[-0.02em]">{{ history?.person ?? name }}</h1>
     </div>
 
     <p v-if="loadError" class="mx-4 mb-3 text-tg-destructive">{{ apiError(loadError) }}</p>
@@ -48,11 +53,11 @@ async function settle(currency: string) {
       <div v-for="b in history?.balance ?? []" :key="b.currency"
            class="flex items-center justify-between border-b border-tg-separator px-4 py-3 last:border-0">
         <div>
-          <div class="tabular-nums" :class="b.amount > 0 ? 'text-income' : 'text-tg-destructive'">
+          <div class="num text-[15px] font-semibold" :class="b.amount > 0 ? 'text-income' : ''">
             {{ b.amount > 0 ? 'Owes you' : 'You owe' }} {{ formatCompact(b.amount, b.currency) }}
           </div>
         </div>
-        <button class="text-[14px] text-tg-link" @click="settle(b.currency)">
+        <button class="min-h-11 rounded-full bg-fill px-4 text-[14px] font-medium" :disabled="settling" @click="settle(b.currency)">
           {{ confirming === b.currency ? 'Tap again to confirm' : 'Mark as paid' }}
         </button>
       </div>
@@ -64,7 +69,7 @@ async function settle(currency: string) {
            class="flex items-center justify-between border-b border-tg-separator px-4 py-2.5 last:border-0">
         <div class="min-w-0">
           <div class="truncate text-[15px]">{{ entry.note || (entry.transaction_id ? `Transaction #${entry.transaction_id}` : 'Debt') }}</div>
-          <div class="text-[12px] text-muted">{{ entry.timestamp }}</div>
+          <div class="text-[13px] text-muted">{{ formatWhen(entry.timestamp) }}</div>
         </div>
         <div class="shrink-0 tabular-nums" :class="entry.amount > 0 ? 'text-income' : ''">
           {{ formatCompact(entry.amount, entry.currency, { signed: true, type: entry.amount > 0 ? 'credit' : 'debit' }) }}

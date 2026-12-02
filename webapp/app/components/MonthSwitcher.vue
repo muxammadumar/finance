@@ -11,13 +11,18 @@ function move(delta: number) {
 </script>
 
 <template>
-  <div class="flex items-center gap-1">
-    <button class="grid h-9 w-9 place-items-center rounded-full bg-fill" aria-label="Previous month" @click="move(-1)">
-      <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 5l-7 7 7 7" /></svg>
+  <div class="-mr-1.5 flex items-center">
+    <!-- 44px tap target around a 36px circle. -->
+    <button class="group grid h-11 w-11 place-items-center" aria-label="Previous month" @click="move(-1)">
+      <span class="grid h-9 w-9 place-items-center rounded-full bg-fill">
+        <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+      </span>
     </button>
-    <button class="grid h-9 w-9 place-items-center rounded-full bg-fill disabled:opacity-30" aria-label="Next month"
+    <button class="group grid h-11 w-11 place-items-center disabled:opacity-30" aria-label="Next month"
             :disabled="isCurrent" @click="move(1)">
-      <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 5l7 7-7 7" /></svg>
+      <span class="grid h-9 w-9 place-items-center rounded-full bg-fill">
+        <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+      </span>
     </button>
   </div>
 </template>

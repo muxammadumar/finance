@@ -9,53 +9,59 @@ const finance = useFinance()
 const { data: meta } = useMeta()
 
 const query = ref('')
-const type = ref<TxType | ''>('')
+const type = ref('') // '' (both), or a TxType from the filter chip
 const card = ref('')
 const category = ref(typeof route.query.category === 'string' ? route.query.category : '')
 
 const items = ref<Transaction[]>([])
 const total = ref(0)
 const page = ref(1)
-const loading = ref(false)
+const loading = ref(true)
 const error = ref('')
 const selected = ref<Transaction | null>(null)
 
 const SEARCH_DELAY_MS = 300
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 
-function filters(): TransactionFilters {
+const isTxType = (value: string): value is TxType => value === 'debit' || value === 'credit'
+
+const latest = createLatest()
+
+function filters(pageNumber: number): TransactionFilters {
   return {
     month: month.value,
     q: query.value.trim() || undefined,
-    type: type.value || undefined,
+    type: isTxType(type.value) ? type.value : undefined,
     card: card.value || undefined,
     category: category.value || undefined,
-    page: page.value,
+    page: pageNumber,
   }
 }
 
-async function load(append = false) {
+/** Fetch one page; a newer load (other filters, month or search) wins over an older one. */
+async function load(pageNumber: number) {
+  const isCurrent = latest.next()
   loading.value = true
   error.value = ''
   try {
-    const result = await finance.transactions(filters())
-    items.value = append ? [...items.value, ...result.transactions] : result.transactions
+    const result = await finance.transactions(filters(pageNumber))
+    if (!isCurrent()) return
+    items.value = pageNumber === 1 ? result.transactions : [...items.value, ...result.transactions]
     total.value = result.total
+    page.value = pageNumber
   } catch (e: unknown) {
-    error.value = apiError(e)
+    if (isCurrent()) error.value = apiError(e)
   } finally {
-    loading.value = false
+    if (isCurrent()) loading.value = false
   }
 }
 
 function reload() {
-  page.value = 1
-  load()
+  load(1)
 }
 
 function loadMore() {
-  page.value += 1
-  load(true)
+  load(page.value + 1)
 }
 
 watch([month, type, card, category], reload)
@@ -68,13 +74,16 @@ onUnmounted(() => clearTimeout(searchTimer))
 
 function onChanged(updated: Transaction) {
   items.value = items.value.map((t) => (t.id === updated.id ? updated : t))
-  selected.value = updated
+  if (selected.value?.id === updated.id) selected.value = updated
 }
 
 const groups = computed(() => groupByDay(items.value))
-const allCategories = computed(() => {
+const TYPE_OPTIONS = [{ value: 'debit', label: 'Money out' }, { value: 'credit', label: 'Money in' }] as const
+const accountOptions = computed(() => (meta.value?.accounts ?? []).map((a) => ({ value: a.name, label: a.label })))
+const categoryOptions = computed(() => {
   const m = meta.value
-  return m ? ['Uncategorized', ...new Set([...m.expense_categories, ...m.income_categories])] : []
+  const names = m ? ['Uncategorized', ...new Set([...m.expense_categories, ...m.income_categories])] : []
+  return names.map((name) => ({ value: name, label: name }))
 })
 </script>
 
@@ -90,21 +99,12 @@ const allCategories = computed(() => {
 
     <div class="mx-3 mb-3 space-y-2">
       <input v-model="query" type="search" placeholder="Search merchant, note, category"
-             class="w-full rounded-xl bg-tg-section px-4 py-2.5">
-      <div class="flex gap-2 overflow-x-auto text-[14px]">
-        <select v-model="type" class="rounded-full bg-tg-section px-3 py-1.5 text-[14px]">
-          <option value="">All</option>
-          <option value="debit">Money out</option>
-          <option value="credit">Money in</option>
-        </select>
-        <select v-model="card" class="rounded-full bg-tg-section px-3 py-1.5 text-[14px]">
-          <option value="">All accounts</option>
-          <option v-for="a in meta?.accounts ?? []" :key="a.name" :value="a.name">{{ a.label }}</option>
-        </select>
-        <select v-model="category" class="rounded-full bg-tg-section px-3 py-1.5 text-[14px]">
-          <option value="">All categories</option>
-          <option v-for="c in allCategories" :key="c" :value="c">{{ c }}</option>
-        </select>
+             aria-label="Search transactions" class="min-h-11 w-full rounded-xl bg-tg-section px-4">
+      <!-- Runs to the screen edges so a chip past the edge reads as "scroll for more". -->
+      <div class="-mx-3 flex gap-2 overflow-x-auto px-3 [scrollbar-width:none]">
+        <FilterChip v-model="type" :options="TYPE_OPTIONS" placeholder="In and out" label="Money in or out" />
+        <FilterChip v-model="card" :options="accountOptions" placeholder="All accounts" label="Account" />
+        <FilterChip v-model="category" :options="categoryOptions" placeholder="All categories" label="Category" />
       </div>
     </div>
 
@@ -118,7 +118,7 @@ const allCategories = computed(() => {
     </AppSection>
 
     <div v-if="items.length < total" class="px-3 pb-4">
-      <button class="w-full rounded-xl bg-tg-section py-3 text-tg-link" :disabled="loading" @click="loadMore">
+      <button class="w-full rounded-xl bg-tg-section py-3 font-medium" :disabled="loading" @click="loadMore">
         {{ loading ? 'Loading…' : `Show more (${total - items.length})` }}
       </button>
     </div>
