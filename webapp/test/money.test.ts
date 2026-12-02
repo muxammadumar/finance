@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   currentMonth,
   dayLabel,
+  formatCompact,
   formatMoney,
   groupByDay,
   monthLabel,
@@ -22,6 +23,32 @@ describe('formatMoney', () => {
 
   it('never shows a minus for negative input unless signed', () => {
     expect(formatMoney(-50000, 'USD')).toBe('50,000.00 USD')
+  })
+})
+
+describe('formatCompact', () => {
+  it.each([
+    [850, 'UZS', '850'],
+    [9900, 'UZS', '9.9k'],
+    [45000, 'UZS', '45k'],
+    [23500, 'UZS', '23.5k'],
+    [737440, 'UZS', '737.4k'],
+    [3612667.66, 'UZS', '3.61m'],
+    [14100000.8, 'UZS', '14.1m'],
+    [800, 'USD', '$800'],
+    [20.5, 'USD', '$20.50'],
+    [0, 'UZS', '0'],
+  ])('%s %s -> %s', (amount, currency, expected) => {
+    expect(formatCompact(amount, currency)).toBe(expected)
+  })
+
+  it('signs by direction', () => {
+    expect(formatCompact(23500, 'UZS', { signed: true, type: 'debit' })).toBe('−23.5k')
+    expect(formatCompact(530000, 'UZS', { signed: true, type: 'credit' })).toBe('+530k')
+  })
+
+  it('drops the minus of a negative amount unless signed', () => {
+    expect(formatCompact(-50000, 'UZS')).toBe('50k')
   })
 })
 

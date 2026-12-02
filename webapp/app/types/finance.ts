@@ -29,7 +29,7 @@ export interface Transaction {
   balance: number | null
   category: string | null
   notes: string | null
-  kind: 'transfer' | 'exchange' | null
+  kind: 'transfer' | 'exchange' | 'adjustment' | null
   linked_tx_id: number | null
   shared_amount: number | null
 }
@@ -78,6 +78,8 @@ export interface Summary {
   year: number
   month_number: number
   month: Record<string, CurrencyMonth>
+  /** UZS spending per day of the month, index 0 = the 1st. */
+  daily: number[]
   balances: Balance[]
   debts: DebtBalance[]
 }

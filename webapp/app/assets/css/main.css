@@ -1,35 +1,50 @@
 @import "tailwindcss";
 
 /*
- * Telegram sets --tg-theme-* on the page to match the user's Telegram theme
- * (light or dark). The fallbacks only apply outside Telegram.
+ * Achromatic ledger, inside Telegram: the chrome is the user's own Telegram
+ * theme (light or dark) in ink and greys; money is ink, 700; the one hue
+ * (Telegram's accent) marks only the main data element; green only on money in.
  */
 @theme {
+  --font-sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+
   --color-tg-bg: var(--tg-theme-bg-color, #ffffff);
-  --color-tg-secondary: var(--tg-theme-secondary-bg-color, #efeff4);
+  --color-tg-secondary: var(--tg-theme-secondary-bg-color, #f2f2f4);
   --color-tg-section: var(--tg-theme-section-bg-color, #ffffff);
-  --color-tg-text: var(--tg-theme-text-color, #000000);
-  --color-tg-hint: var(--tg-theme-hint-color, #8e8e93);
-  --color-tg-link: var(--tg-theme-link-color, #2481cc);
-  --color-tg-button: var(--tg-theme-button-color, #2481cc);
+  --color-tg-text: var(--tg-theme-text-color, #0a0a0a);
+  --color-tg-hint: var(--tg-theme-hint-color, #6b6b6b);
+  --color-tg-link: var(--tg-theme-link-color, #1d5fbf);
+  --color-tg-button: var(--tg-theme-button-color, #1d5fbf);
   --color-tg-button-text: var(--tg-theme-button-text-color, #ffffff);
-  --color-tg-accent: var(--tg-theme-accent-text-color, #2481cc);
-  --color-tg-destructive: var(--tg-theme-destructive-text-color, #e53935);
-  --color-tg-header: var(--tg-theme-section-header-text-color, #6d6d72);
-  --color-tg-separator: var(--tg-theme-section-separator-color, rgba(60, 60, 67, 0.18));
-  /* Telegram has no "positive" color; this green reads well on both themes. */
-  --color-income: #31a24c;
+  --color-tg-destructive: var(--tg-theme-destructive-text-color, #c4242a);
+  --color-tg-separator: var(--tg-theme-section-separator-color, #ececec);
+
+  /* The ledger's own roles, on top of Telegram's. */
+  --color-ink: var(--color-tg-text);
+  --color-muted: var(--color-tg-hint);
+  --color-hue: var(--color-tg-button);
+  --color-income: var(--positive);
+  --color-fill: color-mix(in srgb, var(--color-tg-text) 7%, transparent);
+  --radius-card: 10px;
+}
+
+:root {
+  --positive: #2e7d32;
+}
+
+:root[data-scheme="dark"] {
+  --positive: #3fc07a;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-tg]) {
-    --tg-theme-bg-color: #212121;
-    --tg-theme-secondary-bg-color: #0f0f0f;
-    --tg-theme-section-bg-color: #212121;
+    --tg-theme-bg-color: #1c1c1d;
+    --tg-theme-secondary-bg-color: #000000;
+    --tg-theme-section-bg-color: #1c1c1d;
     --tg-theme-text-color: #ffffff;
-    --tg-theme-hint-color: #aaaaaa;
-    --tg-theme-section-header-text-color: #aaaaaa;
-    --tg-theme-section-separator-color: rgba(255, 255, 255, 0.08);
+    --tg-theme-hint-color: #9a9a9d;
+    --tg-theme-section-separator-color: #2c2c2e;
+    --positive: #3fc07a;
   }
 }
 
@@ -37,9 +52,17 @@ html,
 body {
   background: var(--color-tg-secondary);
   color: var(--color-tg-text);
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
+}
+
+/* Every figure lines up digit for digit. */
+.num {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
 }
 
 input,
@@ -49,4 +72,45 @@ textarea {
   color: inherit;
   font: inherit;
   outline: none;
+}
+
+button {
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* The one primary action: ink fill, inverted label (near-black on light, white on dark). */
+.btn-primary {
+  background: var(--color-tg-text);
+  color: var(--color-tg-bg);
+  border-radius: 10px;
+  font-weight: 600;
+  min-height: 46px;
+}
+
+.btn-primary:disabled {
+  opacity: 0.35;
+}
+
+.field {
+  background: var(--color-fill);
+  border-radius: 8px;
+  padding: 10px 12px;
+  width: 100%;
+}
+
+.field-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  margin-bottom: 6px;
+  color: var(--color-tg-hint);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button { transition: none; }
+  button:active:not(:disabled) { transform: none; }
 }

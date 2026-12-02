@@ -1,93 +1,107 @@
 <script setup lang="ts">
-// Home: this month per currency, balances, open debts.
-import type { CurrencyMonth } from '~/types/finance'
+// Home answers: how much have I spent this month, and where is my money now?
+import type { Balance } from '~/types/finance'
 
 const month = useState('month', () => currentMonth())
 const finance = useFinance()
-const { data: summary, error, status } = useAsyncData(
-  'summary',
-  () => finance.summary(month.value),
-  { watch: [month] },
-)
+const { data: summary, error, status } = useAsyncData('summary', () => finance.summary(month.value), { watch: [month] })
 
 const TOP_CATEGORIES = 6
+const DEBT_ROWS = 4
 
-function topSpending(section: CurrencyMonth) {
-  const items = section.expense.slice(0, TOP_CATEGORIES)
-  const max = items[0]?.[1] ?? 1
-  return items.map(([name, total]) => ({ name, total, width: Math.max(4, (total / max) * 100) }))
+const uzs = computed(() => summary.value?.month.UZS)
+const usd = computed(() => summary.value?.month.USD)
+const spent = computed(() => uzs.value?.expense_total ?? 0)
+const finding = computed(() => {
+  const parts: string[] = []
+  if (uzs.value?.income_total) parts.push(`of ${formatCompact(uzs.value.income_total, 'UZS')} income`)
+  const top = uzs.value?.expense[0]
+  if (top && spent.value > 0) parts.push(`${top[0]} ${Math.round((top[1] / spent.value) * 100)}%`)
+  if (usd.value?.expense_total) parts.push(`+ ${formatCompact(usd.value.expense_total, 'USD')}`)
+  return parts.join(' · ')
+})
+const categories = computed(() => {
+  const rows = uzs.value?.expense.slice(0, TOP_CATEGORIES) ?? []
+  const max = rows[0]?.[1] ?? 1
+  return rows.map(([name, total], i) => ({ name, total, width: (total / max) * 100, lead: i === 0 }))
+})
+const debts = computed(() => summary.value?.debts.slice(0, DEBT_ROWS) ?? [])
+const editing = ref<Balance | null>(null)
+
+function onBalanceSaved(balances: Balance[]) {
+  if (summary.value) summary.value = { ...summary.value, balances }
+  editing.value = null
 }
 </script>
 
 <template>
-  <div class="pt-2">
-    <MonthSwitcher v-model="month" />
+  <div class="pt-4">
+    <header class="mb-5 flex items-center justify-between px-5">
+      <h1 class="text-[24px] font-semibold tracking-[-0.02em]">{{ monthLabel(month) }}</h1>
+      <MonthSwitcher v-model="month" />
+    </header>
 
-    <p v-if="error" class="mx-4 text-tg-destructive">{{ apiError(error) }}</p>
-    <p v-else-if="status === 'pending' && !summary" class="mx-4 text-center text-tg-hint">Loading…</p>
+    <p v-if="error" class="mx-5 mb-4 text-[14px] text-tg-destructive">{{ apiError(error) }}</p>
 
     <template v-if="summary">
-      <AppSection v-if="Object.keys(summary.month).length === 0">
-        <p class="px-4 py-6 text-center text-tg-hint">No transactions this month.</p>
-      </AppSection>
-
-      <AppSection
-        v-for="(section, currency) in summary.month"
-        :key="currency"
-        :title="String(currency)"
-        footer="Transfers, exchanges and debts are not counted."
-      >
-        <div class="grid grid-cols-3 divide-x divide-tg-separator border-b border-tg-separator py-3 text-center">
-          <div>
-            <div class="text-[12px] text-tg-hint">Income</div>
-            <div class="font-semibold tabular-nums text-income">{{ formatMoney(section.income_total, '') }}</div>
-          </div>
-          <div>
-            <div class="text-[12px] text-tg-hint">Spending</div>
-            <div class="font-semibold tabular-nums">{{ formatMoney(section.expense_total, '') }}</div>
-          </div>
-          <div>
-            <div class="text-[12px] text-tg-hint">Net</div>
-            <div class="font-semibold tabular-nums">{{ formatMoney(section.income_total - section.expense_total, '', { signed: true, type: section.income_total >= section.expense_total ? 'credit' : 'debit' }) }}</div>
-          </div>
+      <section class="mx-4 mb-6 rounded-[var(--radius-card)] bg-tg-section px-4 pb-3 pt-4">
+        <div class="text-[13px] text-muted">Spent this month</div>
+        <div class="num mt-0.5 text-[34px] font-bold leading-tight tracking-[-0.02em]">{{ formatCompact(spent, 'UZS') }}</div>
+        <div v-if="finding" class="mt-0.5 text-[14px] text-muted">{{ finding }}</div>
+        <div class="mt-4">
+          <DailyStrip :totals="summary.daily" :month="month" />
         </div>
-        <NuxtLink
-          v-for="item in topSpending(section)"
-          :key="item.name"
-          :to="{ path: '/transactions', query: { category: item.name } }"
-          class="block px-4 py-2"
-        >
-          <div class="flex justify-between text-[15px]">
-            <span>{{ item.name }}</span>
-            <span class="tabular-nums">{{ formatMoney(item.total, String(currency)) }}</span>
+      </section>
+
+      <AppSection title="Where it went" :link-to="'/transactions'" link-label="History">
+        <p v-if="categories.length === 0" class="px-4 py-4 text-[14px] text-muted">No spending this month yet.</p>
+        <NuxtLink v-for="c in categories" :key="c.name" :to="{ path: '/transactions', query: { category: c.name } }"
+                  class="block px-4 py-2.5 active:bg-fill">
+          <div class="flex items-baseline justify-between gap-3">
+            <span class="truncate text-[15px]">{{ c.name }}</span>
+            <span class="num shrink-0 text-[15px] font-semibold">{{ formatCompact(c.total, 'UZS') }}</span>
           </div>
-          <div class="mt-1 h-1.5 rounded-full bg-tg-secondary">
-            <div class="h-1.5 rounded-full bg-tg-button" :style="{ width: `${item.width}%` }" />
+          <div class="mt-1.5 h-[3px] rounded-full bg-fill">
+            <div class="h-[3px] rounded-full" :class="c.lead ? 'bg-ink' : 'bg-muted/50'" :style="{ width: `${c.width}%` }" />
           </div>
         </NuxtLink>
       </AppSection>
 
-      <AppSection title="Balances" footer="Cards: last balance the bank reported. Cash: what you've recorded.">
-        <div v-for="b in summary.balances" :key="b.account"
-             class="flex items-center justify-between border-b border-tg-separator px-4 py-2.5 last:border-0">
-          <div>
-            <div class="text-[15px]">{{ b.label }}</div>
-            <div class="text-[12px] text-tg-hint">{{ b.account }}<template v-if="b.as_of"> · {{ b.as_of }}</template></div>
+      <AppSection title="Money now" footer="Cards show the last balance the bank sent. Tap cash to set it.">
+        <component :is="b.account.startsWith('***') ? 'div' : 'button'" v-for="b in summary.balances" :key="b.account"
+                   class="flex min-h-[56px] w-full items-center justify-between gap-3 px-4 py-2 text-left shadow-[inset_0_-1px_0_var(--color-tg-separator)] last:shadow-none"
+                   :class="b.account.startsWith('***') ? '' : 'active:bg-fill'"
+                   @click="!b.account.startsWith('***') && (editing = b)">
+          <div class="min-w-0">
+            <div class="truncate text-[15px]">{{ b.label }}</div>
+            <div class="text-[13px] text-muted">
+              {{ b.account.startsWith('***') ? `${b.account}${b.as_of ? ` · ${b.as_of.slice(5, 16)}` : ''}` : 'Cash · tap to set' }}
+            </div>
           </div>
-          <div class="tabular-nums">{{ b.amount === null ? '—' : formatMoney(b.amount, b.currency) }}</div>
-        </div>
+          <div class="num shrink-0 text-[15px] font-semibold" :class="!b.amount ? 'font-normal text-muted' : ''">
+            {{ b.amount === null ? '—' : formatCompact(b.amount, b.currency) }}
+          </div>
+        </component>
       </AppSection>
 
-      <AppSection title="Debts">
-        <p v-if="summary.debts.length === 0" class="px-4 py-3 text-tg-hint">Nobody owes anything.</p>
-        <NuxtLink v-for="d in summary.debts" :key="d.person + d.currency" :to="`/debts/${encodeURIComponent(d.person)}`"
-                  class="flex justify-between border-b border-tg-separator px-4 py-2.5 last:border-0">
-          <span>{{ d.person }}</span>
-          <span class="tabular-nums" :class="d.amount > 0 ? 'text-income' : 'text-tg-destructive'">
-            {{ d.amount > 0 ? 'owes you' : 'you owe' }} {{ formatMoney(d.amount, d.currency) }}
-          </span>
+      <AppSection title="Debts" link-to="/debts">
+        <p v-if="debts.length === 0" class="px-4 py-4 text-[14px] text-muted">Nobody owes anything.</p>
+        <NuxtLink v-for="d in debts" :key="d.person + d.currency" :to="`/debts/${encodeURIComponent(d.person)}`"
+                  class="flex min-h-[56px] items-center gap-3 px-4 py-2 active:bg-fill">
+          <PersonAvatar :name="d.person" />
+          <div class="min-w-0 flex-1">
+            <div class="truncate text-[15px]">{{ d.person }}</div>
+            <div class="text-[13px] text-muted">{{ d.amount > 0 ? 'owes you' : 'you owe' }}</div>
+          </div>
+          <div class="num text-[15px] font-semibold" :class="d.amount > 0 ? 'text-income' : ''">
+            {{ formatCompact(d.amount, d.currency) }}
+          </div>
         </NuxtLink>
       </AppSection>
     </template>
+
+    <div v-else-if="status === 'pending'" class="mx-4 h-[230px] rounded-[var(--radius-card)] bg-tg-section" aria-label="Loading" />
+
+    <CashSheet v-if="editing" :balance="editing" @close="editing = null" @saved="onBalanceSaved" />
   </div>
 </template>

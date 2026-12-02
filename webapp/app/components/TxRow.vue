@@ -4,36 +4,29 @@ import type { Transaction } from '~/types/finance'
 const props = defineProps<{ tx: Transaction }>()
 defineEmits<{ select: [tx: Transaction] }>()
 
-const title = computed(() => props.tx.merchant || props.tx.description || 'Transaction')
+/** "UZUMBANK UZCARD to VISAUZUM, Tashkent" -> "UZUMBANK UZCARD to VISAUZUM". */
+const title = computed(() => (props.tx.merchant || props.tx.description || 'Transaction').split(',')[0]!.trim())
+const notCounted = computed(() => props.tx.kind !== null)
 const subtitle = computed(() => {
-  const parts = [props.tx.category ?? 'Uncategorized', props.tx.card, props.tx.timestamp.slice(11)]
-  return parts.filter(Boolean).join(' · ')
-})
-const badge = computed(() => {
-  if (props.tx.kind === 'transfer') return '↔ transfer'
-  if (props.tx.kind === 'exchange') return '⇄ exchange'
-  if (props.tx.shared_amount) return `✂ split`
-  return null
+  const what = props.tx.kind === 'transfer' ? 'Transfer'
+    : props.tx.kind === 'exchange' ? 'Exchange'
+      : props.tx.kind === 'adjustment' ? 'Balance set'
+        : props.tx.category ?? 'Uncategorized'
+  return [what, props.tx.card, props.tx.timestamp.slice(11)].filter(Boolean).join(' · ')
 })
 </script>
 
 <template>
-  <button
-    class="flex w-full items-center gap-3 px-4 py-2.5 text-left active:bg-tg-secondary"
-    @click="$emit('select', tx)"
-  >
+  <button class="flex min-h-[56px] w-full items-center gap-3 px-4 py-2 text-left active:bg-fill" @click="$emit('select', tx)">
     <div class="min-w-0 flex-1">
-      <div class="truncate text-[16px]">{{ title }}</div>
-      <div class="truncate text-[13px] text-tg-hint">
-        {{ subtitle }}
-        <span v-if="badge" class="ml-1 rounded bg-tg-secondary px-1.5 py-0.5 text-[11px]">{{ badge }}</span>
+      <div class="truncate text-[15px]" :class="notCounted ? 'text-muted' : ''">{{ title }}</div>
+      <div class="truncate text-[13px] text-muted">
+        {{ subtitle }}<template v-if="tx.shared_amount"> · split</template>
       </div>
     </div>
-    <div
-      class="shrink-0 text-[16px] font-medium tabular-nums"
-      :class="[tx.type === 'credit' ? 'text-income' : '', tx.kind ? 'opacity-50' : '']"
-    >
-      {{ formatMoney(tx.amount, tx.currency, { signed: true, type: tx.type }) }}
+    <div class="num shrink-0 text-[15px] font-semibold"
+         :class="notCounted ? 'font-normal text-muted' : tx.type === 'credit' ? 'text-income' : ''">
+      {{ formatCompact(tx.amount, tx.currency, { signed: true, type: tx.type }) }}
     </div>
   </button>
 </template>

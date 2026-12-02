@@ -91,10 +91,10 @@ function submitDebt() {
           {{ formatMoney(tx.amount, tx.currency, { signed: true, type: tx.type }) }}
         </div>
         <div class="mt-1 text-[15px]">{{ tx.merchant || tx.description }}</div>
-        <div class="text-[13px] text-tg-hint">
+        <div class="text-[13px] text-muted">
           {{ tx.timestamp }} · {{ tx.card }}<template v-if="tx.balance !== null"> · balance {{ formatMoney(tx.balance, tx.currency) }}</template>
         </div>
-        <div v-if="tx.shared_amount" class="mt-1 text-[13px] text-tg-hint">
+        <div v-if="tx.shared_amount" class="mt-1 text-[13px] text-muted">
           Split: others owe {{ formatMoney(tx.shared_amount, tx.currency) }}, your share {{ formatMoney(myShare, tx.currency) }}
         </div>
       </div>
@@ -118,7 +118,7 @@ function submitDebt() {
               v-for="category in categories"
               :key="category"
               class="rounded-full px-3 py-1.5 text-[14px]"
-              :class="tx.category === category ? 'bg-tg-button text-tg-button-text' : 'bg-tg-secondary'"
+              :class="tx.category === category ? 'bg-ink text-tg-bg' : 'bg-tg-secondary'"
               :disabled="busy"
               @click="setCategory(category)"
             >
@@ -137,17 +137,17 @@ function submitDebt() {
             ✂️ Split with people
           </button>
           <div v-if="panel === 'split'" class="space-y-2 border-b border-tg-separator px-4 py-3">
-            <input v-model="splitNames" class="w-full rounded-lg bg-tg-secondary px-3 py-2" placeholder="Names, e.g. Ali, Temur, Javohir">
+            <input v-model="splitNames" class="w-full field px-3 py-2" placeholder="Names, e.g. Ali, Temur, Javohir">
             <label class="flex items-center gap-2 text-[14px]">
               <input v-model="includeMe" type="checkbox"> I'm in it too (equal shares)
             </label>
             <div v-for="share in shares" :key="share.person" class="flex items-center justify-between gap-3">
               <span>{{ share.person }} owes</span>
               <input v-model="splitAmounts[share.person]" inputmode="decimal"
-                     class="w-36 rounded-lg bg-tg-secondary px-3 py-1.5 text-right"
+                     class="w-36 field px-3 py-1.5 text-right"
                      :placeholder="formatMoney(equalShare, tx.currency)">
             </div>
-            <button class="w-full rounded-xl bg-tg-button py-2.5 font-medium text-tg-button-text disabled:opacity-50"
+            <button class="btn-primary w-full"
                     :disabled="busy || shares.length === 0" @click="submitSplit">
               Split
             </button>
@@ -158,11 +158,11 @@ function submitDebt() {
             🤝 Loan or repayment with someone
           </button>
           <div v-if="panel === 'debt'" class="space-y-2 border-b border-tg-separator px-4 py-3">
-            <input v-model="debtPerson" class="w-full rounded-lg bg-tg-secondary px-3 py-2" placeholder="Name">
-            <select v-model="debtType" class="w-full rounded-lg bg-tg-secondary px-3 py-2">
+            <input v-model="debtPerson" class="w-full field px-3 py-2" placeholder="Name">
+            <select v-model="debtType" class="w-full field px-3 py-2">
               <option v-for="option in debtOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
             </select>
-            <button class="w-full rounded-xl bg-tg-button py-2.5 font-medium text-tg-button-text disabled:opacity-50"
+            <button class="btn-primary w-full"
                     :disabled="busy || !debtPerson.trim()" @click="submitDebt">
               Save
             </button>

@@ -44,12 +44,12 @@ async function settle(currency: string) {
     <p v-if="error" class="mx-4 mb-3 text-tg-destructive">{{ error }}</p>
 
     <AppSection title="Balance">
-      <p v-if="history && history.balance.length === 0" class="px-4 py-3 text-tg-hint">All settled.</p>
+      <p v-if="history && history.balance.length === 0" class="px-4 py-3 text-muted">All settled.</p>
       <div v-for="b in history?.balance ?? []" :key="b.currency"
            class="flex items-center justify-between border-b border-tg-separator px-4 py-3 last:border-0">
         <div>
           <div class="tabular-nums" :class="b.amount > 0 ? 'text-income' : 'text-tg-destructive'">
-            {{ b.amount > 0 ? 'Owes you' : 'You owe' }} {{ formatMoney(b.amount, b.currency) }}
+            {{ b.amount > 0 ? 'Owes you' : 'You owe' }} {{ formatCompact(b.amount, b.currency) }}
           </div>
         </div>
         <button class="text-[14px] text-tg-link" @click="settle(b.currency)">
@@ -59,15 +59,15 @@ async function settle(currency: string) {
     </AppSection>
 
     <AppSection title="History">
-      <p v-if="history && history.entries.length === 0" class="px-4 py-3 text-tg-hint">No entries.</p>
+      <p v-if="history && history.entries.length === 0" class="px-4 py-3 text-muted">No entries.</p>
       <div v-for="entry in history?.entries ?? []" :key="entry.id"
            class="flex items-center justify-between border-b border-tg-separator px-4 py-2.5 last:border-0">
         <div class="min-w-0">
           <div class="truncate text-[15px]">{{ entry.note || (entry.transaction_id ? `Transaction #${entry.transaction_id}` : 'Debt') }}</div>
-          <div class="text-[12px] text-tg-hint">{{ entry.timestamp }}</div>
+          <div class="text-[12px] text-muted">{{ entry.timestamp }}</div>
         </div>
         <div class="shrink-0 tabular-nums" :class="entry.amount > 0 ? 'text-income' : ''">
-          {{ formatMoney(entry.amount, entry.currency, { signed: true, type: entry.amount > 0 ? 'credit' : 'debit' }) }}
+          {{ formatCompact(entry.amount, entry.currency, { signed: true, type: entry.amount > 0 ? 'credit' : 'debit' }) }}
         </div>
       </div>
     </AppSection>

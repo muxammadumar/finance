@@ -73,7 +73,7 @@ async function save() {
   <div class="pt-4">
     <div class="mx-3 mb-4 grid grid-cols-4 gap-1 rounded-xl bg-tg-section p-1">
       <button v-for="k in KINDS" :key="k.value" class="rounded-lg py-2 text-[14px]"
-              :class="kind === k.value ? 'bg-tg-button text-tg-button-text' : ''" @click="kind = k.value">
+              :class="kind === k.value ? 'bg-ink text-tg-bg' : ''" @click="kind = k.value">
         {{ k.label }}
       </button>
     </div>
@@ -87,23 +87,23 @@ async function save() {
         </select>
       </div>
       <label class="flex items-center justify-between border-b border-tg-separator px-4 py-3">
-        <span class="text-tg-hint">{{ needsTarget ? 'From' : 'Account' }}</span>
+        <span class="text-muted">{{ needsTarget ? 'From' : 'Account' }}</span>
         <select v-model="account" class="text-right">
           <option v-for="a in meta?.accounts ?? []" :key="a.name" :value="a.name">{{ a.label }}</option>
         </select>
       </label>
       <label v-if="needsTarget" class="flex items-center justify-between border-b border-tg-separator px-4 py-3">
-        <span class="text-tg-hint">To</span>
+        <span class="text-muted">To</span>
         <select v-model="toAccount" class="text-right">
           <option v-for="a in meta?.accounts ?? []" :key="a.name" :value="a.name">{{ a.label }}</option>
         </select>
       </label>
       <div v-if="kind === 'exchange'" class="flex border-b border-tg-separator">
         <input v-model="toAmountText" inputmode="decimal" class="flex-1 px-4 py-3" placeholder="You got">
-        <span class="px-4 py-3 text-tg-hint">{{ toCurrency }}</span>
+        <span class="px-4 py-3 text-muted">{{ toCurrency }}</span>
       </div>
       <label v-if="!needsTarget" class="flex items-center justify-between border-b border-tg-separator px-4 py-3">
-        <span class="text-tg-hint">Category</span>
+        <span class="text-muted">Category</span>
         <select v-model="category" class="text-right">
           <option value="">Other</option>
           <option v-for="c in categories" :key="c" :value="c">{{ c }}</option>
@@ -111,7 +111,7 @@ async function save() {
       </label>
       <input v-model="description" class="w-full border-b border-tg-separator px-4 py-3" placeholder="What for (optional)" maxlength="200">
       <label class="flex items-center justify-between px-4 py-3">
-        <span class="text-tg-hint">When</span>
+        <span class="text-muted">When</span>
         <input v-model="when" type="datetime-local" class="text-right">
       </label>
     </AppSection>
@@ -119,7 +119,7 @@ async function save() {
     <div class="px-3">
       <p v-if="error" class="mb-2 text-[14px] text-tg-destructive">{{ error }}</p>
       <p v-if="saved" class="mb-2 text-[14px] text-income">{{ saved }}</p>
-      <button class="w-full rounded-xl bg-tg-button py-3 font-medium text-tg-button-text disabled:opacity-50"
+      <button class="btn-primary w-full"
               :disabled="!canSave" @click="save">
         Save
       </button>

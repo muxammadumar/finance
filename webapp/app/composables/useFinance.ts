@@ -1,6 +1,7 @@
 // All server access for the app goes through here (backend/api/webapp.py).
 // Every request carries Telegram's signed initData as proof of who is asking.
 import type {
+  Balance,
   Currency,
   DebtType,
   Meta,
@@ -54,6 +55,8 @@ export function useFinance() {
     addIou: (iou: NewIou) => client<PersonHistory>('/debts', { method: 'POST', body: iou }),
     settle: (person: string, currency: Currency) =>
       client<PersonHistory>(`/debts/${encodeURIComponent(person)}/settle`, { method: 'POST', body: { currency } }),
+    setBalance: (account: string, amount: number) =>
+      client<{ balances: Balance[] }>(`/balances/${encodeURIComponent(account)}`, { method: 'POST', body: { amount } }),
     addEntry: (entry: NewEntry) =>
       client<{ transactions: Transaction[] }>('/entries', { method: 'POST', body: entry }),
   }

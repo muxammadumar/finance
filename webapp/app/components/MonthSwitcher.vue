@@ -1,8 +1,7 @@
 <script setup lang="ts">
-// ‹ December 2026 › — v-model is a "YYYY-MM" string; can't go past this month.
+// Previous / next month arrows; can't go past this month. v-model is "YYYY-MM".
 const month = defineModel<string>({ required: true })
 const { tapFeedback } = useTelegram()
-
 const isCurrent = computed(() => month.value >= currentMonth())
 
 function move(delta: number) {
@@ -12,18 +11,13 @@ function move(delta: number) {
 </script>
 
 <template>
-  <div class="flex items-center justify-between px-4 py-3">
-    <button class="px-3 py-1 text-2xl text-tg-link" aria-label="Previous month" @click="move(-1)">
-      ‹
+  <div class="flex items-center gap-1">
+    <button class="grid h-9 w-9 place-items-center rounded-full bg-fill" aria-label="Previous month" @click="move(-1)">
+      <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 5l-7 7 7 7" /></svg>
     </button>
-    <span class="text-[17px] font-semibold">{{ monthLabel(month) }}</span>
-    <button
-      class="px-3 py-1 text-2xl text-tg-link disabled:opacity-30"
-      aria-label="Next month"
-      :disabled="isCurrent"
-      @click="move(1)"
-    >
-      ›
+    <button class="grid h-9 w-9 place-items-center rounded-full bg-fill disabled:opacity-30" aria-label="Next month"
+            :disabled="isCurrent" @click="move(1)">
+      <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 5l7 7-7 7" /></svg>
     </button>
   </div>
 </template>

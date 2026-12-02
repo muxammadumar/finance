@@ -22,6 +22,33 @@ export function formatMoney(amount: number, currency: string, options: MoneyOpti
   return `${options.type === 'debit' ? MINUS : '+'}${text}`
 }
 
+function trimZeros(text: string): string {
+  return text.includes('.') ? text.replace(/\.?0+$/, '') : text
+}
+
+/**
+ * Short money for the app: 45k, 737.4k, 3.61m, 14.1m; dollars as $800 / $20.50.
+ * Full amounts stay available in the transaction sheet.
+ */
+export function formatCompact(amount: number, currency: string, options: MoneyOptions = {}): string {
+  const value = Math.abs(amount)
+  let text: string
+  if (currency === 'USD') {
+    text = `$${Number.isInteger(value) ? value.toLocaleString('en-US') : NUMBER.format(value)}`
+  } else if (value >= 10_000_000) {
+    text = `${trimZeros((value / 1_000_000).toFixed(1))}m`
+  } else if (value >= 1_000_000) {
+    text = `${trimZeros((value / 1_000_000).toFixed(2))}m`
+  } else if (value >= 1_000) {
+    text = `${trimZeros((value / 1_000).toFixed(1))}k`
+  } else {
+    text = trimZeros(value.toFixed(2))
+  }
+  if (currency !== 'USD' && currency !== 'UZS') text = `${text} ${currency}`
+  if (!options.signed) return text
+  return `${options.type === 'debit' ? MINUS : '+'}${text}`
+}
+
 function pad(n: number): string {
   return String(n).padStart(2, '0')
 }

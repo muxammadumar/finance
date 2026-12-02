@@ -86,16 +86,16 @@ const allCategories = computed(() => {
       <input v-model="query" type="search" placeholder="Search merchant, note, category"
              class="w-full rounded-xl bg-tg-section px-4 py-2.5">
       <div class="flex gap-2 overflow-x-auto text-[14px]">
-        <select v-model="type" class="rounded-full bg-tg-section px-3 py-1.5">
+        <select v-model="type" class="rounded-full bg-tg-section px-3 py-1.5 text-[14px]">
           <option value="">All</option>
           <option value="debit">Money out</option>
           <option value="credit">Money in</option>
         </select>
-        <select v-model="card" class="rounded-full bg-tg-section px-3 py-1.5">
+        <select v-model="card" class="rounded-full bg-tg-section px-3 py-1.5 text-[14px]">
           <option value="">All accounts</option>
           <option v-for="a in meta?.accounts ?? []" :key="a.name" :value="a.name">{{ a.label }}</option>
         </select>
-        <select v-model="category" class="rounded-full bg-tg-section px-3 py-1.5">
+        <select v-model="category" class="rounded-full bg-tg-section px-3 py-1.5 text-[14px]">
           <option value="">All categories</option>
           <option v-for="c in allCategories" :key="c" :value="c">{{ c }}</option>
         </select>
@@ -103,7 +103,7 @@ const allCategories = computed(() => {
     </div>
 
     <p v-if="error" class="mx-4 mb-3 text-tg-destructive">{{ error }}</p>
-    <p v-if="!loading && items.length === 0 && !error" class="mx-4 py-8 text-center text-tg-hint">Nothing found.</p>
+    <p v-if="!loading && items.length === 0 && !error" class="mx-4 py-8 text-center text-muted">Nothing found.</p>
 
     <AppSection v-for="group in groups" :key="group.day" :title="dayLabel(group.day)">
       <div v-for="tx in group.items" :key="tx.id" class="border-b border-tg-separator last:border-0">

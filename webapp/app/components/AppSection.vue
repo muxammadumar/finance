@@ -1,18 +1,18 @@
 <script setup lang="ts">
-// A Telegram-style grouped section: small header, rounded card, optional footer.
-defineProps<{ title?: string, footer?: string }>()
+// A titled block: sentence-case title (with an optional link on the right),
+// then one surface in Telegram's section colour.
+defineProps<{ title?: string, linkTo?: string, linkLabel?: string, footer?: string }>()
 </script>
 
 <template>
-  <section class="mx-3 mb-5">
-    <h2 v-if="title" class="px-4 pb-1.5 text-[13px] font-medium uppercase tracking-wide text-tg-header">
-      {{ title }}
-    </h2>
-    <div class="overflow-hidden rounded-xl bg-tg-section">
+  <section class="mx-4 mb-6">
+    <div v-if="title" class="mb-2 flex items-baseline justify-between px-1">
+      <h2 class="text-[17px] font-semibold">{{ title }}</h2>
+      <NuxtLink v-if="linkTo" :to="linkTo" class="text-[14px] text-tg-link">{{ linkLabel ?? 'All' }}</NuxtLink>
+    </div>
+    <div class="overflow-hidden rounded-[var(--radius-card)] bg-tg-section">
       <slot />
     </div>
-    <p v-if="footer" class="px-4 pt-1.5 text-[13px] text-tg-hint">
-      {{ footer }}
-    </p>
+    <p v-if="footer" class="px-1 pt-2 text-[13px] text-muted">{{ footer }}</p>
   </section>
 </template>

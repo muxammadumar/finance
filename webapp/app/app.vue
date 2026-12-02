@@ -6,6 +6,7 @@ onMounted(() => {
   webApp?.expand()
   // Telegram supplies the theme colors; the CSS fallbacks are only for outside it.
   if (inTelegram) document.documentElement.dataset.tg = ''
+  document.documentElement.dataset.scheme = webApp?.colorScheme ?? 'light'
 })
 </script>
 
