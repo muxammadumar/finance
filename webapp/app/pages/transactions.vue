@@ -79,8 +79,14 @@ const allCategories = computed(() => {
 </script>
 
 <template>
-  <div class="pt-2">
-    <MonthSwitcher v-model="month" />
+  <div class="pt-4">
+    <header class="mb-4 flex items-center justify-between px-5">
+      <div>
+        <h1 class="text-[24px] font-semibold tracking-[-0.02em]">History</h1>
+        <p class="num text-[14px] text-muted">{{ monthLabel(month) }} · {{ total }} transactions</p>
+      </div>
+      <MonthSwitcher v-model="month" />
+    </header>
 
     <div class="mx-3 mb-3 space-y-2">
       <input v-model="query" type="search" placeholder="Search merchant, note, category"

@@ -4,8 +4,13 @@ import type { Transaction } from '~/types/finance'
 const props = defineProps<{ tx: Transaction }>()
 defineEmits<{ select: [tx: Transaction] }>()
 
-/** "UZUMBANK UZCARD to VISAUZUM, Tashkent" -> "UZUMBANK UZCARD to VISAUZUM". */
-const title = computed(() => (props.tx.merchant || props.tx.description || 'Transaction').split(',')[0]!.trim())
+/** Drop the bank's location tail: "X, Tashkent" and "X, UZ" -> "X". Commas inside amounts stay. */
+const title = computed(() =>
+  (props.tx.merchant || props.tx.description || 'Transaction')
+    .replace(/,\s*[A-Z]{2}$/, '')
+    .replace(/,\s*(Tashkent|Toshkent)$/i, '')
+    .trim(),
+)
 const notCounted = computed(() => props.tx.kind !== null)
 const subtitle = computed(() => {
   const what = props.tx.kind === 'transfer' ? 'Transfer'
