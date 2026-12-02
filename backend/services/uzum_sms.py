@@ -25,8 +25,8 @@ logger = logging.getLogger(__name__)
 TASHKENT = ZoneInfo("Asia/Tashkent")
 TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M"  # matches the CardXabar transactions
 
-# "2500,00" / "4.99" / "1 250 000,50"
-_AMT = r"\d[\d ]*[.,]\d{2}"
+# "2500,00" / "4.99" / "1 250 000,50" / "10 000"
+_AMT = r"\d[\d ]*(?:[.,]\d{2})?"
 _CUR = r"[A-Za-z]{3}"
 
 # Each pattern yields named groups: desc, card, amount, currency, merchant,
@@ -46,6 +46,15 @@ _PATTERNS = [
             r"^(?P<desc>Top-up), card \*(?P<card>\d{4}): "
             r"(?P<amount>%s) (?P<currency>%s) from (?P<merchant>.+?)\. "
             r"Available balance: (?P<balance>%s) %s$" % (_AMT, _CUR, _AMT, _CUR)
+        ),
+    ),
+    (
+        # Two-line format: "Card credited\n10 000 UZS from X, card *1234. ..."
+        "credit",
+        re.compile(
+            r"^(?P<desc>Card credited)\s+"
+            r"(?P<amount>%s) (?P<currency>%s) from (?P<merchant>.+?), card \*(?P<card>\d{4})\. "
+            r"Available: (?P<balance>%s) %s$" % (_AMT, _CUR, _AMT, _CUR)
         ),
     ),
     (

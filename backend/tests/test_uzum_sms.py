@@ -87,6 +87,25 @@ def test_cashback_is_credit():
     assert tx["balance"] == 6893.11
 
 
+def test_card_credited_two_line_format_without_decimals():
+    tx = parse("Card credited\n10 000 UZS from IVANOV IVAN, card *1234. Available: 575 343,74 UZS")
+
+    assert tx["type"] == "credit"
+    assert tx["description"] == "Card credited"
+    assert tx["amount"] == 10000.00
+    assert tx["currency"] == "UZS"
+    assert tx["merchant"] == "IVANOV IVAN"
+    assert tx["card"] == "***1234"
+    assert tx["balance"] == 575343.74
+
+
+def test_card_credited_with_crlf_line_break():
+    tx = parse("Card credited\r\n500,50 UZS from SHOP, card *1234. Available: 1 000 UZS")
+
+    assert tx["amount"] == 500.50
+    assert tx["balance"] == 1000.00
+
+
 # ---------------------------------------------------------------------------
 # Transliterated Russian format (older)
 # ---------------------------------------------------------------------------
