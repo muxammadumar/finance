@@ -82,3 +82,32 @@ async def send_transaction_notification(
         text=text,
         reply_markup=keyboard,
     )
+
+
+async def send_transfer_notification(
+    bot,
+    chat_id: str,
+    transaction: Dict[str, Any],
+    other_leg: Dict[str, Any],
+) -> None:
+    """Tell the user a move between their own cards was recognised.
+
+    No category buttons: a transfer is neither spending nor income.
+    """
+    debit, credit = (
+        (transaction, other_leg) if transaction["type"] == "debit" else (other_leg, transaction)
+    )
+    text = (
+        "↔️ Transfer between your cards\n"
+        "{amount} {currency}\n"
+        "{source} → {destination}\n"
+        "\U0001f553 {timestamp}\n"
+        "\nNot counted as spending or income."
+    ).format(
+        amount=_format_amount(transaction["amount"]),
+        currency=transaction.get("currency", "UZS"),
+        source=debit.get("card") or "?",
+        destination=credit.get("card") or "?",
+        timestamp=transaction.get("timestamp", ""),
+    )
+    await bot.send_message(chat_id=int(chat_id), text=text)

@@ -27,6 +27,7 @@ from backend import config  # noqa: E402
 from backend.api.router import router as api_router  # noqa: E402
 from backend.api.internal import set_bot  # noqa: E402
 from backend.db.session import run_migrations  # noqa: E402
+from backend.services.transfers import link_all_transfers  # noqa: E402
 
 logging.basicConfig(
     level=logging.INFO,
@@ -88,6 +89,12 @@ async def _run() -> None:
 
     # Run DB migrations (idempotent)
     await run_migrations()
+
+    # Link card-to-card transfer pairs that arrived while the backend was
+    # down (idempotent; normally a no-op).
+    linked = await link_all_transfers()
+    if linked:
+        logger.info("Linked %d transfer pair(s) at startup", linked)
 
     bot_app = _build_bot_app()
 

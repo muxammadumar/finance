@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from backend.services import transactions as svc
+from backend.services.transfers import link_transfer
 
 logger = logging.getLogger(__name__)
 
@@ -30,18 +31,30 @@ class NotifyBody(BaseModel):
 
 
 async def notify_transaction(tx: dict) -> bool:
-    """Send *tx* to the bot chat with category buttons.
+    """Handle a newly saved transaction and tell the user about it.
+
+    If *tx* is the second leg of a move between the user's own cards, both
+    legs are linked as a transfer and the bot says so; otherwise the bot
+    sends *tx* with category buttons.
 
     Returns False when the bot isn't configured. Raises if Telegram fails.
     """
+    other_leg = await link_transfer(tx["id"])
+
     if _bot is None or not _chat_id:
         logger.warning("Bot not configured -- skipping notification for tx %s", tx["id"])
         return False
 
     # Import here to avoid circular imports at module level
-    from backend.bot.notifications import send_transaction_notification
+    from backend.bot.notifications import (
+        send_transaction_notification,
+        send_transfer_notification,
+    )
 
-    await send_transaction_notification(_bot, _chat_id, tx)
+    if other_leg is not None:
+        await send_transfer_notification(_bot, _chat_id, tx, other_leg)
+    else:
+        await send_transaction_notification(_bot, _chat_id, tx)
     return True
 
 

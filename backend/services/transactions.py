@@ -133,6 +133,10 @@ async def get_uncategorized() -> List[Dict[str, Any]]:
 # Analytics
 # ---------------------------------------------------------------------------
 
+# Moves between the user's own cards are neither spending nor income
+# (see backend/services/transfers.py).
+_NOT_TRANSFER = "COALESCE(kind, '') != 'transfer'"
+
 async def get_monthly_summary(year: int, month: int) -> Dict[str, Any]:
     """Aggregate debit/credit totals for a given year-month."""
     # Transactions use timestamp format "YYYY-MM-DD HH:MM"
@@ -145,7 +149,7 @@ async def get_monthly_summary(year: int, month: int) -> Dict[str, Any]:
             "  COALESCE(SUM(CASE WHEN type='credit' THEN amount ELSE 0 END),0) AS total_credit, "
             "  COUNT(*) AS tx_count "
             "FROM transactions "
-            "WHERE timestamp LIKE ?",
+            "WHERE timestamp LIKE ? AND " + _NOT_TRANSFER,
             (prefix + "%",),
         )
         row = await cur.fetchone()
@@ -184,7 +188,7 @@ async def get_spending_by_merchant() -> List[Dict[str, Any]]:
         cur = await db.execute(
             "SELECT merchant, SUM(amount) AS total "
             "FROM transactions "
-            "WHERE type = 'debit' AND merchant IS NOT NULL "
+            "WHERE type = 'debit' AND merchant IS NOT NULL AND " + _NOT_TRANSFER + " "
             "GROUP BY merchant "
             "ORDER BY total DESC"
         )
@@ -202,7 +206,7 @@ async def get_daily_spending() -> List[Dict[str, Any]]:
         cur = await db.execute(
             "SELECT date(timestamp) AS date, SUM(amount) AS total "
             "FROM transactions "
-            "WHERE type = 'debit' "
+            "WHERE type = 'debit' AND " + _NOT_TRANSFER + " "
             "GROUP BY date(timestamp) "
             "ORDER BY date DESC"
         )

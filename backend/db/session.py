@@ -76,18 +76,27 @@ async def get_db() -> AsyncIterator[aiosqlite.Connection]:
 # Schema migration
 # ---------------------------------------------------------------------------
 
+_ADDED_COLUMNS = (
+    ("category", "TEXT"),
+    ("notes", "TEXT"),
+    ("kind", "TEXT"),
+    ("linked_tx_id", "INTEGER"),
+)
+
+
 async def run_migrations() -> None:
     """Apply schema migrations that are safe to re-run.
 
-    Currently adds the ``category`` and ``notes`` columns to the
-    transactions table if they do not already exist.  Each ALTER TABLE
-    is wrapped in a try/except so the function is idempotent.
+    Adds columns to the transactions table if they do not already exist:
+    ``category`` and ``notes`` (set via the bot), ``kind`` ('transfer' for a
+    leg of a move between own cards) and ``linked_tx_id`` (the other leg).
+    Each ALTER TABLE is wrapped in a try/except so the function is idempotent.
     """
     async with get_db() as db:
-        for column in ("category", "notes"):
+        for column, sql_type in _ADDED_COLUMNS:
             try:
                 await db.execute(
-                    "ALTER TABLE transactions ADD COLUMN %s TEXT" % column
+                    "ALTER TABLE transactions ADD COLUMN %s %s" % (column, sql_type)
                 )
                 await db.commit()
             except Exception:
