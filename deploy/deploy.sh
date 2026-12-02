@@ -16,6 +16,7 @@ SERVER="${FINANCE_SERVER:?Set FINANCE_SERVER, e.g. FINANCE_SERVER=root@1.2.3.4 $
 APP_DIR="${FINANCE_DIR:-/opt/finance}"
 BRANCH="${FINANCE_BRANCH:-main}"
 SERVICES="finance-backend finance-scraper"
+UNITS="finance-backend.service finance-scraper.service finance-backup.service finance-backup.timer"
 
 echo "==> Deploying $BRANCH to $SERVER:$APP_DIR"
 # shellcheck disable=SC2029
@@ -35,14 +36,15 @@ ssh -o StrictHostKeyChecking=accept-new "$SERVER" "set -euo pipefail
 
   # Pick up unit-file changes without a separate manual step.
   changed=0
-  for svc in $SERVICES; do
-    if ! cmp -s deploy/\$svc.service /etc/systemd/system/\$svc.service; then
-      echo \"    \$svc unit changed, reinstalling\"
-      install -m 644 deploy/\$svc.service /etc/systemd/system/\$svc.service
+  for unit in $UNITS; do
+    if ! cmp -s deploy/\$unit /etc/systemd/system/\$unit; then
+      echo \"    \$unit changed, reinstalling\"
+      install -m 644 deploy/\$unit /etc/systemd/system/\$unit
       changed=1
     fi
   done
   if [[ \$changed -eq 1 ]]; then systemctl daemon-reload; fi
+  systemctl enable --quiet --now finance-backup.timer
 
   # Backend first: the scraper notifies it about each new transaction.
   systemctl restart $SERVICES

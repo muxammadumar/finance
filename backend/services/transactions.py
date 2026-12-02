@@ -136,10 +136,13 @@ async def get_uncategorized() -> List[Dict[str, Any]]:
 # Moves between the user's own cards (backend/services/transfers.py) and
 # currency exchanges (e.g. UZS card -> Cash USD) are neither spending nor
 # income: money only changes place or currency.
-_NOT_TRANSFER = "COALESCE(kind, '') NOT IN ('transfer', 'exchange')"
+COUNTED_ONLY = "COALESCE(kind, '') NOT IN ('transfer', 'exchange')"
+# Amounts are only ever summed within one currency.
+DEFAULT_CURRENCY = "UZS"
 
-async def get_monthly_summary(year: int, month: int) -> Dict[str, Any]:
-    """Aggregate debit/credit totals for a given year-month."""
+
+async def get_monthly_summary(year: int, month: int, currency: str = DEFAULT_CURRENCY) -> Dict[str, Any]:
+    """Aggregate debit/credit totals in *currency* for a given year-month."""
     # Transactions use timestamp format "YYYY-MM-DD HH:MM"
     prefix = "%04d-%02d" % (year, month)
 
@@ -150,8 +153,8 @@ async def get_monthly_summary(year: int, month: int) -> Dict[str, Any]:
             "  COALESCE(SUM(CASE WHEN type='credit' THEN amount ELSE 0 END),0) AS total_credit, "
             "  COUNT(*) AS tx_count "
             "FROM transactions "
-            "WHERE timestamp LIKE ? AND " + _NOT_TRANSFER,
-            (prefix + "%",),
+            "WHERE timestamp LIKE ? AND currency = ? AND " + COUNTED_ONLY,
+            (prefix + "%", currency),
         )
         row = await cur.fetchone()
 
@@ -183,15 +186,16 @@ async def get_balance_trend(days: int = 30) -> List[Dict[str, Any]]:
     ]
 
 
-async def get_spending_by_merchant() -> List[Dict[str, Any]]:
-    """Return total spending grouped by merchant (debits only)."""
+async def get_spending_by_merchant(currency: str = DEFAULT_CURRENCY) -> List[Dict[str, Any]]:
+    """Return total spending in *currency* grouped by merchant (debits only)."""
     async with get_db() as db:
         cur = await db.execute(
             "SELECT merchant, SUM(amount) AS total "
             "FROM transactions "
-            "WHERE type = 'debit' AND merchant IS NOT NULL AND " + _NOT_TRANSFER + " "
+            "WHERE type = 'debit' AND merchant IS NOT NULL AND currency = ? AND " + COUNTED_ONLY + " "
             "GROUP BY merchant "
-            "ORDER BY total DESC"
+            "ORDER BY total DESC",
+            (currency,),
         )
         rows = await cur.fetchall()
 
@@ -201,15 +205,16 @@ async def get_spending_by_merchant() -> List[Dict[str, Any]]:
     ]
 
 
-async def get_daily_spending() -> List[Dict[str, Any]]:
-    """Return daily spending totals (debits only)."""
+async def get_daily_spending(currency: str = DEFAULT_CURRENCY) -> List[Dict[str, Any]]:
+    """Return daily spending totals in *currency* (debits only)."""
     async with get_db() as db:
         cur = await db.execute(
             "SELECT date(timestamp) AS date, SUM(amount) AS total "
             "FROM transactions "
-            "WHERE type = 'debit' AND " + _NOT_TRANSFER + " "
+            "WHERE type = 'debit' AND currency = ? AND " + COUNTED_ONLY + " "
             "GROUP BY date(timestamp) "
-            "ORDER BY date DESC"
+            "ORDER BY date DESC",
+            (currency,),
         )
         rows = await cur.fetchall()
 

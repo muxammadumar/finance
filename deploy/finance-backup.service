@@ -1,0 +1,8 @@
+[Unit]
+Description=Finance tracker: snapshot of the database
+Documentation=https://github.com/muxammadumar/finance
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/opt/finance/deploy/backup.sh

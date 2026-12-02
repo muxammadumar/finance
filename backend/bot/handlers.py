@@ -7,7 +7,7 @@ import secrets
 from datetime import datetime
 from typing import Dict, Optional
 
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram import BotCommand, Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
     ContextTypes,
     CommandHandler,
@@ -19,6 +19,8 @@ from telegram.ext import (
 from backend import config
 from backend.services import transactions as svc
 from backend.bot.notifications import send_transaction_notification
+from backend.bot.report_text import format_balances, format_debts, format_month
+from backend.services import reports
 from backend.services.accounts import get_accounts
 from backend.services.ai_entry import TASHKENT, AIEntryError, Entry, describe_entry, parse_text
 from backend.services.manual_entry import EntrySaveError, save_entry
@@ -43,6 +45,9 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "Hello! I track your money.\n\n"
         "Commands:\n"
+        "/month - income and spending this month (/month 2026-11 for another)\n"
+        "/balance - balances of cards and cash\n"
+        "/debts - money owed to you and by you\n"
         "/uncategorized - show transactions needing a category\n\n"
         "Bank transactions arrive here by themselves with category "
         "buttons. Cash and other things you can just type, e.g.:\n"
@@ -211,6 +216,44 @@ async def ai_entry_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 # ---------------------------------------------------------------------------
+# Reports: /month [YYYY-MM], /balance, /debts
+# ---------------------------------------------------------------------------
+
+async def month_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Income and spending per category; this month or /month YYYY-MM."""
+    now = datetime.now(TASHKENT)
+    year, month = now.year, now.month
+    if context.args:
+        try:
+            chosen = datetime.strptime(context.args[0], "%Y-%m")
+        except ValueError:
+            await update.message.reply_text("Usage: /month or /month 2026-11")
+            return
+        year, month = chosen.year, chosen.month
+    report = await reports.month_report(year, month)
+    await update.message.reply_text(format_month(year, month, report))
+
+
+async def balance_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    rows = await reports.balances(get_accounts())
+    await update.message.reply_text(format_balances(rows))
+
+
+async def debts_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(format_debts(await reports.debts()))
+
+
+# Shown in Telegram's command menu (set at startup in backend/main.py).
+BOT_COMMANDS = [
+    BotCommand("month", "Income and spending this month (or /month 2026-11)"),
+    BotCommand("balance", "Balances of cards and cash"),
+    BotCommand("debts", "Money owed to you and by you"),
+    BotCommand("uncategorized", "Transactions still needing a category"),
+    BotCommand("start", "How to use the bot"),
+]
+
+
+# ---------------------------------------------------------------------------
 # Registration helper
 # ---------------------------------------------------------------------------
 
@@ -227,6 +270,9 @@ def register_handlers(application):
     owner = _owner_only()
     application.add_handler(CommandHandler("start", start_command, filters=owner))
     application.add_handler(CommandHandler("uncategorized", uncategorized_command, filters=owner))
+    application.add_handler(CommandHandler("month", month_command, filters=owner))
+    application.add_handler(CommandHandler("balance", balance_command, filters=owner))
+    application.add_handler(CommandHandler("debts", debts_command, filters=owner))
     # Callback queries can't take a message filter; _owner_query checks the
     # chat for both callbacks.
     application.add_handler(CallbackQueryHandler(_owner_query(ai_entry_callback), pattern=r"^ai:"))

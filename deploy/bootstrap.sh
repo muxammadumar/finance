@@ -60,11 +60,13 @@ fi
 chmod 600 "$ENV_DIR"/*.env
 
 echo "==> systemd units"
-for svc in finance-backend finance-scraper; do
-  install -m 644 "$APP_DIR/deploy/$svc.service" "/etc/systemd/system/$svc.service"
+for unit in finance-backend.service finance-scraper.service finance-backup.service finance-backup.timer; do
+  install -m 644 "$APP_DIR/deploy/$unit" "/etc/systemd/system/$unit"
 done
 systemctl daemon-reload
 systemctl enable finance-backend finance-scraper >/dev/null
+# Nightly DB snapshot; harmless before the database exists (it just fails).
+systemctl enable --now finance-backup.timer >/dev/null
 
 cat <<EOF
 

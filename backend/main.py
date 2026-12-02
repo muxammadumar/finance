@@ -28,6 +28,7 @@ from backend.api.router import router as api_router  # noqa: E402
 from backend.api.internal import set_bot  # noqa: E402
 from backend.db.session import run_migrations  # noqa: E402
 from backend.services.transfers import link_all_transfers  # noqa: E402
+from backend.bot.handlers import BOT_COMMANDS  # noqa: E402
 
 logging.basicConfig(
     level=logging.INFO,
@@ -103,6 +104,7 @@ async def _run() -> None:
         await bot_app.initialize()
         await bot_app.start()
         await bot_app.updater.start_polling(drop_pending_updates=True)
+        await bot_app.bot.set_my_commands(BOT_COMMANDS)
         logger.info("Telegram bot started (polling)")
 
     # Start uvicorn as an async server
