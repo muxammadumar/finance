@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
-from typing import Optional
+import secrets
+from datetime import datetime
+from typing import Dict, Optional
 
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
@@ -14,8 +16,12 @@ from telegram.ext import (
     filters,
 )
 
+from backend import config
 from backend.services import transactions as svc
 from backend.bot.notifications import send_transaction_notification
+from backend.services.accounts import get_accounts
+from backend.services.ai_entry import TASHKENT, AIEntryError, Entry, describe_entry, parse_text
+from backend.services.manual_entry import EntrySaveError, save_entry
 
 logger = logging.getLogger(__name__)
 
@@ -35,12 +41,16 @@ _pending_custom_category = {}  # type: dict[int, int]
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handle /start -- greet the user."""
     await update.message.reply_text(
-        "Hello! I help you categorise your transactions.\n\n"
+        "Hello! I track your money.\n\n"
         "Commands:\n"
         "/uncategorized - show transactions needing a category\n\n"
-        "When a new transaction arrives I will send it here with "
-        "category buttons. You can also reply with any text to set "
-        "a custom category."
+        "Bank transactions arrive here by themselves with category "
+        "buttons. Cash and other things you can just type, e.g.:\n"
+        "- spent 20$ cash on dinner\n"
+        "- changed 100$ to 1.2m sum\n"
+        "- withdrew 500k from uzcard\n"
+        "- Ali paid back 200k\n"
+        "I'll show what I understood and save it once you confirm."
     )
 
 
@@ -122,11 +132,8 @@ async def text_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     tx_id = _pending_custom_category.pop(chat_id, None)  # type: Optional[int]
 
     if tx_id is None:
-        # No pending transaction -- ignore or give a hint.
-        await update.message.reply_text(
-            "No transaction waiting for a category. "
-            "Use /uncategorized to see pending ones."
-        )
+        # Not answering "Other": read the text as a money record.
+        await _propose_typed_entry(update)
         return
 
     category = update.message.text.strip()
@@ -146,14 +153,97 @@ async def text_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 # ---------------------------------------------------------------------------
+# Typed entries: "spent 20$ cash on dinner" -> AI -> confirm -> save
+# ---------------------------------------------------------------------------
+
+# Entries waiting for the user's confirmation, by short random key. Lost on
+# restart, which only means the user sends the text again.
+_pending_entries = {}  # type: Dict[str, Entry]
+_ENTRY_KEY_BYTES = 4
+
+
+async def _propose_typed_entry(update: Update) -> None:
+    accounts = get_accounts()
+    try:
+        entry = await parse_text(
+            update.message.text,
+            accounts,
+            datetime.now(TASHKENT),
+            api_key=config.OPENROUTER_API_KEY,
+            model=config.OPENROUTER_MODEL,
+        )
+    except AIEntryError as exc:
+        await update.message.reply_text("\U0001f914 %s" % exc)
+        return
+
+    key = secrets.token_hex(_ENTRY_KEY_BYTES)
+    _pending_entries[key] = entry
+    keyboard = InlineKeyboardMarkup([[
+        InlineKeyboardButton("✅ Save", callback_data="ai:save:%s" % key),
+        InlineKeyboardButton("❌ Cancel", callback_data="ai:cancel:%s" % key),
+    ]])
+    await update.message.reply_text(
+        "I understood:\n%s" % describe_entry(entry, accounts), reply_markup=keyboard
+    )
+
+
+async def ai_entry_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handle the Save / Cancel buttons under a proposed typed entry."""
+    query = update.callback_query
+    await query.answer()
+
+    _, action, key = (query.data or "::").split(":", 2)
+    entry = _pending_entries.pop(key, None)
+    if entry is None:
+        await query.edit_message_text(query.message.text + "\n\n⏳ Expired, send it again.")
+        return
+    if action != "save":
+        await query.edit_message_text(query.message.text + "\n\n❌ Cancelled.")
+        return
+
+    try:
+        saved = await save_entry(entry)
+    except EntrySaveError as exc:
+        await query.edit_message_text(query.message.text + "\n\n⚠️ Not saved: %s" % exc)
+        return
+    ids = ", ".join("#%d" % tx["id"] for tx in saved)
+    await query.edit_message_text(query.message.text + "\n\n✅ Saved (%s)." % ids)
+
+
+# ---------------------------------------------------------------------------
 # Registration helper
 # ---------------------------------------------------------------------------
 
+def _owner_only():
+    """Only the owner's chat may use the bot: it shows bank data and spends AI credit."""
+    if not config.TELEGRAM_CHAT_ID:
+        logger.warning("TELEGRAM_CHAT_ID not set -- bot answers everyone")
+        return filters.ALL
+    return filters.Chat(chat_id=int(config.TELEGRAM_CHAT_ID))
+
+
 def register_handlers(application):
     """Add all handlers to a ``telegram.ext.Application``."""
-    application.add_handler(CommandHandler("start", start_command))
-    application.add_handler(CommandHandler("uncategorized", uncategorized_command))
-    application.add_handler(CallbackQueryHandler(category_callback))
+    owner = _owner_only()
+    application.add_handler(CommandHandler("start", start_command, filters=owner))
+    application.add_handler(CommandHandler("uncategorized", uncategorized_command, filters=owner))
+    # Callback queries can't take a message filter; _owner_query checks the
+    # chat for both callbacks.
+    application.add_handler(CallbackQueryHandler(_owner_query(ai_entry_callback), pattern=r"^ai:"))
+    application.add_handler(CallbackQueryHandler(_owner_query(category_callback), pattern=r"^cat:"))
     application.add_handler(
-        MessageHandler(filters.TEXT & ~filters.COMMAND, text_message)
+        MessageHandler(owner & filters.TEXT & ~filters.COMMAND, text_message)
     )
+
+
+def _owner_query(callback):
+    """Wrap a callback-query handler so it ignores everyone but the owner."""
+
+    async def wrapper(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        chat = update.effective_chat
+        if config.TELEGRAM_CHAT_ID and (chat is None or str(chat.id) != str(config.TELEGRAM_CHAT_ID)):
+            await update.callback_query.answer()
+            return
+        await callback(update, context)
+
+    return wrapper

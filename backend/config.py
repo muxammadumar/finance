@@ -14,3 +14,6 @@ HOST = os.getenv("HOST", "0.0.0.0")
 PORT = int(os.getenv("PORT", "8000"))
 # Shared secret for POST /api/ingest/sms. Empty disables the endpoint.
 INGEST_TOKEN = os.getenv("INGEST_TOKEN", "")
+# Typed entries ("spent 20$ cash on dinner") are read by this model.
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
+OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "anthropic/claude-haiku-5.5")
