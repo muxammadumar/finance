@@ -7,26 +7,54 @@ from typing import Any, Dict
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 
-# Categories offered as quick-pick buttons
-CATEGORIES = [
-    "Food",
+# Quick-pick buttons: debits get expense categories, credits get income ones.
+# "Transfer" is for own-card moves the automatic matching missed; "Other"
+# asks for a custom category as free text and must stay last.
+EXPENSE_CATEGORIES = [
+    "Food & Cafes",
+    "Groceries",
     "Transport",
-    "Transfer",
+    "Taxi",
     "Shopping",
-    "Bills",
+    "Bills & Utilities",
+    "Mobile & Internet",
+    "Subscriptions",
+    "Health",
+    "Education",
     "Entertainment",
+    "Gifts & Charity",
+    "Rent",
+    "Cash withdrawal",
+    "Lent money",
+    "Debt repayment",
+    "Transfer",
+    "Other",
+]
+
+INCOME_CATEGORIES = [
+    "Salary",
+    "Freelance",
+    "Business",
+    "Cashback",
+    "Refund",
+    "Gift",
+    "Borrowed money",
+    "Debt returned",
+    "Sale",
+    "Transfer",
     "Other",
 ]
 
 
-def _build_keyboard(tx_id: int) -> InlineKeyboardMarkup:
+def _build_keyboard(tx_id: int, tx_type: str) -> InlineKeyboardMarkup:
     """Build an inline keyboard with one button per category.
 
     Callback data format: ``cat:<tx_id>:<category>``
     """
+    categories = INCOME_CATEGORIES if tx_type == "credit" else EXPENSE_CATEGORIES
     buttons = []
     row = []
-    for i, cat in enumerate(CATEGORIES):
+    for cat in categories:
         row.append(
             InlineKeyboardButton(cat, callback_data="cat:%d:%s" % (tx_id, cat))
         )
@@ -76,7 +104,7 @@ async def send_transaction_notification(
         timestamp=timestamp,
     )
 
-    keyboard = _build_keyboard(tx_id)
+    keyboard = _build_keyboard(tx_id, tx_type)
     await bot.send_message(
         chat_id=int(chat_id),
         text=text,

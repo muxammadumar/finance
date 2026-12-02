@@ -15,10 +15,7 @@ from telegram.ext import (
 )
 
 from backend.services import transactions as svc
-from backend.bot.notifications import (
-    CATEGORIES,
-    send_transaction_notification,
-)
+from backend.bot.notifications import send_transaction_notification
 
 logger = logging.getLogger(__name__)
 
