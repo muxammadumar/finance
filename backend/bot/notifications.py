@@ -1,0 +1,84 @@
+"""Send Telegram messages for new transactions."""
+
+from __future__ import annotations
+
+from typing import Any, Dict
+
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+
+
+# Categories offered as quick-pick buttons
+CATEGORIES = [
+    "Food",
+    "Transport",
+    "Transfer",
+    "Shopping",
+    "Bills",
+    "Entertainment",
+    "Other",
+]
+
+
+def _build_keyboard(tx_id: int) -> InlineKeyboardMarkup:
+    """Build an inline keyboard with one button per category.
+
+    Callback data format: ``cat:<tx_id>:<category>``
+    """
+    buttons = []
+    row = []
+    for i, cat in enumerate(CATEGORIES):
+        row.append(
+            InlineKeyboardButton(cat, callback_data="cat:%d:%s" % (tx_id, cat))
+        )
+        # Two buttons per row
+        if len(row) == 2:
+            buttons.append(row)
+            row = []
+    if row:
+        buttons.append(row)
+    return InlineKeyboardMarkup(buttons)
+
+
+def _format_amount(amount: float) -> str:
+    """Format a float amount with thousand separators and 2 decimals."""
+    return "{:,.2f}".format(amount)
+
+
+async def send_transaction_notification(
+    bot,
+    chat_id: str,
+    transaction: Dict[str, Any],
+) -> None:
+    """Send a formatted transaction message with category buttons."""
+    tx = transaction
+    tx_type = tx.get("type", "")
+    sign = "-" if tx_type == "debit" else "+"
+    emoji = "\u2796" if tx_type == "debit" else "\u2795"  # heavy minus / plus
+
+    amount_str = _format_amount(tx["amount"])
+    currency = tx.get("currency", "UZS")
+    merchant = tx.get("merchant") or "Unknown"
+    timestamp = tx.get("timestamp", "")
+    tx_id = tx["id"]
+
+    text = (
+        "\U0001f4b0 New transaction!\n"
+        "{emoji} {sign}{amount} {currency}\n"
+        "\U0001f4cd {merchant}\n"
+        "\U0001f553 {timestamp}\n"
+        "\nSelect category:"
+    ).format(
+        emoji=emoji,
+        sign=sign,
+        amount=amount_str,
+        currency=currency,
+        merchant=merchant,
+        timestamp=timestamp,
+    )
+
+    keyboard = _build_keyboard(tx_id)
+    await bot.send_message(
+        chat_id=int(chat_id),
+        text=text,
+        reply_markup=keyboard,
+    )

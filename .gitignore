@@ -32,3 +32,5 @@ Thumbs.db
 # Data
 *.db
 *.sqlite3
+*.db-shm
+*.db-wal

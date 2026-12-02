@@ -1,0 +1,23 @@
+[Unit]
+Description=Finance tracker: FastAPI + categorisation bot
+Documentation=https://github.com/muxammadumar/finance
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/finance
+StateDirectory=finance
+StateDirectoryMode=0700
+# HOST must stay 127.0.0.1 here: the API has no auth and serves bank data.
+EnvironmentFile=/etc/finance/backend.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/finance/.venv/bin/python -m backend.main
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

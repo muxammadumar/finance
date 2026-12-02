@@ -1,9 +1,16 @@
 import logging
+import os
+from urllib.request import urlopen, Request
+from urllib.error import URLError
+import json
+
 from telethon import TelegramClient, events
 from scraper.parser import parse_message
 from scraper import db
 
 logger = logging.getLogger(__name__)
+
+BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000")
 
 
 async def process_message(db_path: str, message) -> None:
@@ -47,6 +54,8 @@ async def process_message(db_path: str, message) -> None:
                 parsed["card"] or "n/a",
                 parsed["timestamp"],
             )
+            # Notify backend so the bot can ask for categorization
+            _notify_backend(db_path, msg_id, chat_id)
         else:
             logger.info("[skip] Message #%d is not a known transaction format, saved to raw_messages only", msg_id)
     except Exception:
@@ -99,3 +108,39 @@ async def start_listener(client: TelegramClient, db_path: str, bot_username: str
     logger.info("Press Ctrl+C to stop.")
 
     await client.run_until_disconnected()
+
+
+def _notify_backend(db_path: str, msg_id: int, chat_id: int) -> None:
+    """Send a fire-and-forget POST to the backend to trigger bot notification."""
+    try:
+        # Find the transaction ID from the raw message
+        conn = db.get_connection(db_path)
+        try:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT t.id FROM transactions t "
+                "JOIN raw_messages r ON t.raw_message_id = r.id "
+                "WHERE r.telegram_message_id = ? AND r.chat_id = ?",
+                (msg_id, chat_id),
+            )
+            row = cursor.fetchone()
+        finally:
+            conn.close()
+
+        if not row:
+            return
+
+        tx_id = row[0]
+        data = json.dumps({"transaction_id": tx_id}).encode()
+        req = Request(
+            "{}/api/internal/notify".format(BACKEND_URL),
+            data=data,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        urlopen(req, timeout=5)
+        logger.info("[notify] Backend notified about transaction #%d", tx_id)
+    except (URLError, OSError):
+        logger.debug("[notify] Backend not reachable, skipping notification")
+    except Exception:
+        logger.debug("[notify] Failed to notify backend, skipping")

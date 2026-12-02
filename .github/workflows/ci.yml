@@ -1,0 +1,81 @@
+# Test on every push and PR. On `main`, a green test run deploys to the VPS
+# through deploy/deploy.sh, the same script used for manual deploys.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          # Match the server (Ubuntu 24.04).
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            scraper/requirements.txt
+            backend/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r scraper/requirements.txt -r backend/requirements.txt
+
+      - name: Test
+        run: python -m pytest -q scraper/tests
+
+      - name: Backend wiring check
+        # Imports the app, registers the bot handlers and runs migrations
+        # against a scratch DB. Catches bad imports without a bot token.
+        env:
+          DB_PATH: ${{ runner.temp }}/wiring.db
+        run: |
+          python - <<'EOF'
+          import asyncio, os
+          from scraper import db
+          db.init_db(os.environ["DB_PATH"])
+          from backend.main import app
+          from backend.db.session import run_migrations
+          from telegram.ext import ApplicationBuilder
+          from backend.bot.handlers import register_handlers
+          # Build the bot before asyncio.run(): that call closes the loop.
+          register_handlers(ApplicationBuilder().token("123:FAKE").build())
+          asyncio.run(run_migrations())
+          print("routes:", len(app.routes), "- handlers registered")
+          EOF
+
+  shellcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check deploy scripts
+        run: shellcheck deploy/*.sh
+
+  deploy:
+    needs: [test, shellcheck]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-main
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install SSH key
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.FINANCE_CI_SSH_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "${{ secrets.FINANCE_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Deploy
+        env:
+          FINANCE_SERVER: root@${{ secrets.FINANCE_HOST }}
+          FINANCE_BRANCH: ${{ github.ref_name }}
+        run: ./deploy/deploy.sh

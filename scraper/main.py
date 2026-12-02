@@ -56,7 +56,9 @@ def main() -> None:
 
     async def run():
         # Create Telethon client inside async context to avoid event loop mismatch
-        session_path = str(SCRAPER_DIR / "finance_session")
+        # On the server the session lives outside the checkout (see deploy/),
+        # so `git reset --hard` on deploy can never touch it.
+        session_path = os.getenv("TELEGRAM_SESSION", str(SCRAPER_DIR / "finance_session"))
         client = TelegramClient(session_path, int(api_id), api_hash)
         async with client:
             await client.start(phone=phone)

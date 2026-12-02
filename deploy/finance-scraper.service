@@ -1,0 +1,26 @@
+[Unit]
+Description=Finance tracker: Telegram card-alert scraper (Telethon user session)
+Documentation=https://github.com/muxammadumar/finance
+After=network-online.target finance-backend.service
+Wants=network-online.target
+# An expired session makes Telethon prompt for a login code on stdin, which
+# fails instantly under systemd. Don't spin on it forever.
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/finance
+# /var/lib/finance holds finance.db and the .session file: outside the
+# checkout, so `git reset --hard` on deploy can't wipe data or the login.
+StateDirectory=finance
+StateDirectoryMode=0700
+EnvironmentFile=/etc/finance/scraper.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/finance/.venv/bin/python -m scraper.main
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
