@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+import os
 import secrets
+import tempfile
 from datetime import datetime
 from typing import Dict, Optional
 
@@ -24,6 +26,7 @@ from backend.services import reports
 from backend.services.accounts import get_accounts
 from backend.services.ai_entry import TASHKENT, AIEntryError, Entry, describe_entry, parse_text
 from backend.services.manual_entry import EntrySaveError, save_entry
+from backend.services.speech import MAX_VOICE_SECONDS, SpeechError, is_acceptable_length, transcribe
 
 logger = logging.getLogger(__name__)
 
@@ -138,7 +141,7 @@ async def text_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if tx_id is None:
         # Not answering "Other": read the text as a money record.
-        await _propose_typed_entry(update)
+        await _propose_typed_entry(update, update.message.text)
         return
 
     category = update.message.text.strip()
@@ -167,11 +170,11 @@ _pending_entries = {}  # type: Dict[str, Entry]
 _ENTRY_KEY_BYTES = 4
 
 
-async def _propose_typed_entry(update: Update) -> None:
+async def _propose_typed_entry(update: Update, text: str) -> None:
     accounts = get_accounts()
     try:
         entry = await parse_text(
-            update.message.text,
+            text,
             accounts,
             datetime.now(TASHKENT),
             api_key=config.OPENROUTER_API_KEY,
@@ -190,6 +193,33 @@ async def _propose_typed_entry(update: Update) -> None:
     await update.message.reply_text(
         "I understood:\n%s" % describe_entry(entry, accounts), reply_markup=keyboard
     )
+
+
+async def voice_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Voice note -> text (Whisper) -> the same flow as a typed entry."""
+    voice = update.message.voice or update.message.audio
+    if voice is None:
+        return
+    duration = voice.duration or 0
+    seconds = duration.total_seconds() if hasattr(duration, "total_seconds") else duration
+    if not is_acceptable_length(seconds):
+        await update.message.reply_text(
+            "\U0001f399 Voice messages up to %d seconds, please." % MAX_VOICE_SECONDS
+        )
+        return
+
+    status = await update.message.reply_text("\U0001f399 Listening…")
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "voice")
+        tg_file = await voice.get_file()
+        await tg_file.download_to_drive(path)
+        try:
+            text = await transcribe(path)
+        except SpeechError as exc:
+            await status.edit_text("\U0001f399 %s" % exc)
+            return
+    await status.edit_text("\U0001f399 Heard: %s" % text)
+    await _propose_typed_entry(update, text)
 
 
 async def ai_entry_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -279,6 +309,9 @@ def register_handlers(application):
     application.add_handler(CallbackQueryHandler(_owner_query(category_callback), pattern=r"^cat:"))
     application.add_handler(
         MessageHandler(owner & filters.TEXT & ~filters.COMMAND, text_message)
+    )
+    application.add_handler(
+        MessageHandler(owner & (filters.VOICE | filters.AUDIO), voice_message)
     )
 
 
