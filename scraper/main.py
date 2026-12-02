@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 from telethon import TelegramClient
 
 from scraper import db
-from scraper.listener import fetch_history, start_listener
+from scraper.listener import fetch_history, parse_track_from, start_listener
 
 SCRAPER_DIR = Path(__file__).parent
 
@@ -50,6 +50,12 @@ def main() -> None:
         logger.error("Copy .env.example to .env and fill in your credentials.")
         sys.exit(1)
 
+    try:
+        track_from = parse_track_from(os.getenv("TRACK_FROM"))
+    except ValueError:
+        logger.error("TRACK_FROM must be YYYY-MM-DD, got %r", os.getenv("TRACK_FROM"))
+        sys.exit(1)
+
     # Initialize database
     db.init_db(db_path)
     logger.info("Database ready at %s", db_path)
@@ -65,7 +71,7 @@ def main() -> None:
             logger.info("Telegram client connected successfully")
 
             # Fetch all historical messages first
-            await fetch_history(client, db_path, bot_username)
+            await fetch_history(client, db_path, bot_username, since=track_from)
 
             # Then listen for new messages
             await start_listener(client, db_path, bot_username)

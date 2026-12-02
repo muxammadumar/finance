@@ -3,6 +3,9 @@ import os
 from urllib.request import urlopen, Request
 from urllib.error import URLError
 import json
+from datetime import datetime
+from typing import Optional
+from zoneinfo import ZoneInfo
 
 from telethon import TelegramClient, events
 from scraper.parser import parse_message
@@ -11,6 +14,7 @@ from scraper import db
 logger = logging.getLogger(__name__)
 
 BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000")
+TASHKENT = ZoneInfo("Asia/Tashkent")
 
 
 async def process_message(db_path: str, message) -> None:
@@ -62,10 +66,28 @@ async def process_message(db_path: str, message) -> None:
         logger.exception("Failed to process message #%d, skipping", msg_id)
 
 
-async def fetch_history(client: TelegramClient, db_path: str, bot_username: str) -> int:
+def parse_track_from(value: Optional[str]) -> Optional[datetime]:
+    """Parse TRACK_FROM ("YYYY-MM-DD") as midnight Tashkent time.
+
+    Empty or unset means no limit (None). Anything else raises ValueError.
     """
-    Fetch all historical messages from the bot chat.
-    Returns the number of messages processed.
+    if value is None or not value.strip():
+        return None
+    return datetime.strptime(value.strip(), "%Y-%m-%d").replace(tzinfo=TASHKENT)
+
+
+async def fetch_history(
+    client: TelegramClient,
+    db_path: str,
+    bot_username: str,
+    since: Optional[datetime] = None,
+) -> int:
+    """
+    Fetch historical messages from the bot chat.
+
+    On an empty database only messages from *since* on are fetched (all of
+    them when *since* is None); otherwise fetching resumes after the last
+    stored message. Returns the number of messages processed.
     """
     logger.info("Fetching historical messages from @%s ...", bot_username)
 
@@ -78,10 +100,16 @@ async def fetch_history(client: TelegramClient, db_path: str, bot_username: str)
     if last_id is not None:
         iter_kwargs["min_id"] = last_id
         logger.info("Resuming from message id %d", last_id)
+    elif since is not None:
+        # With reverse=True, offset_date means "messages after this date".
+        iter_kwargs["offset_date"] = since
+        logger.info("Fetching messages since %s", since.isoformat())
 
     count = 0
 
     async for message in client.iter_messages(**iter_kwargs):
+        if since is not None and message.date < since:
+            continue
         await process_message(db_path, message)
         count += 1
         if count % 100 == 0:
