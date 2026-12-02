@@ -5,3 +5,5 @@ python-telegram-bot
 python-dotenv
 httpx
 faster-whisper==1.1.1
+# faster-whisper 1.1.1 imports requests without declaring it.
+requests==2.32.3
