@@ -18,28 +18,24 @@ const worthFigure = computed(() => {
   if (w.total !== null) return formatCompact(w.total, 'UZS')
   return `${formatCompact(w.cards + w.cash_uzs, 'UZS')} + ${formatCompact(w.usd, 'USD')}`
 })
-const worthParts = computed(() => {
+/** Cards, cash and dollars as shares of the whole (dollars only with a rate). */
+const worthSplit = computed(() => {
   const w = worth.value
-  if (!w) return ''
-  const parts = [`cards ${formatCompact(w.cards, 'UZS')}`, `cash ${formatCompact(w.cash_uzs, 'UZS')}`]
-  if (w.usd) {
-    parts.push(w.rate !== null && w.rate_date
-      ? `${formatCompact(w.usd, 'USD')} at ${formatMoney(w.rate, 'UZS')} (Central Bank, ${dayLabel(w.rate_date)})`
-      : `${formatCompact(w.usd, 'USD')} (no rate yet)`)
-  }
-  return parts.join(' · ')
+  const total = w?.total ?? 0
+  if (!w || total <= 0) return []
+  const parts = [
+    { name: 'Cards', value: w.cards, label: formatCompact(w.cards, 'UZS'), tone: 'bg-ink' },
+    { name: 'Cash', value: w.cash_uzs, label: formatCompact(w.cash_uzs, 'UZS'), tone: 'bg-ink/45' },
+    { name: 'Dollars', value: w.usd * (w.rate ?? 0), label: formatCompact(w.usd, 'USD'), tone: 'bg-hue' },
+  ]
+  return parts.filter((p) => p.value > 0).map((p) => ({ ...p, share: (p.value / total) * 100 }))
 })
-
-/** Latest month first; bars share one scale across all months. */
-const flows = computed(() => {
-  const rows = stats.value?.flows ?? []
-  const max = Math.max(1, ...rows.flatMap((f) => [f.income, f.spending]))
-  return [...rows].reverse().map((f) => ({
-    ...f,
-    incomeWidth: (f.income / max) * 100,
-    spendingWidth: (f.spending / max) * 100,
-    isShown: f.month === month.value,
-  }))
+const rateNote = computed(() => {
+  const w = worth.value
+  if (!w?.usd) return ''
+  return w.rate !== null && w.rate_date
+    ? `$1 = ${formatMoney(w.rate, 'UZS')}, Central Bank rate (${dayLabel(w.rate_date)})`
+    : 'No dollar rate yet, so dollars are shown apart'
 })
 
 const comparedWith = computed(() => {
@@ -48,8 +44,13 @@ const comparedWith = computed(() => {
 })
 const categories = computed(() => {
   const rows = stats.value?.categories.rows ?? []
-  const max = Math.max(1, ...rows.map((r) => r.this))
-  return rows.map((r) => ({ ...r, width: (r.this / max) * 100, change: changeLabel(r.this, r.last, comparedWith.value) }))
+  const max = Math.max(1, ...rows.flatMap((r) => [r.this, r.last ?? 0]))
+  return rows.map((r) => ({
+    ...r,
+    width: (r.this / max) * 100,
+    lastWidth: ((r.last ?? 0) / max) * 100,
+    change: changeLabel(r.this, r.last, comparedWith.value),
+  }))
 })
 
 const merchants = computed(() => {
@@ -75,7 +76,15 @@ const merchants = computed(() => {
       <section class="mx-4 mb-6 rounded-[var(--radius-card)] bg-tg-section px-4 py-4">
         <h2 class="text-[13px] font-normal text-muted">Net worth now</h2>
         <div class="num mt-0.5 text-[34px] font-bold leading-tight tracking-[-0.02em]">{{ worthFigure }}</div>
-        <p class="num mt-1 text-[14px] text-muted">{{ worthParts }}</p>
+        <div v-if="worthSplit.length" class="mt-3 flex h-2 gap-[2px] overflow-hidden rounded-full" aria-hidden="true">
+          <div v-for="part in worthSplit" :key="part.name" :class="part.tone" :style="{ width: `${part.share}%` }" />
+        </div>
+        <div v-if="worthSplit.length" class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-muted">
+          <span v-for="part in worthSplit" :key="part.name" class="flex items-center gap-1.5">
+            <span class="h-2.5 w-2.5 rounded-[2px]" :class="part.tone" aria-hidden="true" />{{ part.name }} {{ part.label }}
+          </span>
+        </div>
+        <p v-if="worth?.usd" class="num mt-2 text-[13px] text-muted">{{ rateNote }}</p>
       </section>
 
       <AppSection :title="isCurrent ? 'This month so far' : `${monthName(month)} per day`">
@@ -94,32 +103,24 @@ const merchants = computed(() => {
             <div v-else class="pt-1 text-[14px] text-muted">Shown from day 7, when it means something</div>
           </div>
         </div>
+        <div class="border-t border-tg-separator px-4 pb-3 pt-4">
+          <PaceChart :daily="stats.daily.this" :last="stats.daily.last" :month="month"
+                     :today="isCurrent ? stats.pace.days : null" :projected="stats.pace.projected" />
+        </div>
       </AppSection>
 
-      <AppSection title="Income and spending" :footer="flows.length < 2 ? 'Months add up here as they pass, up to six.' : undefined">
-        <div class="flex gap-4 px-4 pt-3 text-[13px] text-muted" aria-hidden="true">
-          <span class="flex items-center gap-1.5"><span class="h-[6px] w-3 rounded-full bg-muted/40" />Income</span>
-          <span class="flex items-center gap-1.5"><span class="h-[6px] w-3 rounded-full bg-ink" />Spending</span>
+      <AppSection title="Income and spending" :footer="stats.flows.length < 2 ? 'Months add up here as they pass, up to six.' : undefined">
+        <div class="px-4 pb-3 pt-4">
+          <FlowChart v-if="stats.flows.length" :flows="stats.flows" :month="month" />
+          <p v-else class="text-[14px] text-muted">Nothing recorded yet.</p>
         </div>
-        <div v-for="f in flows" :key="f.month" class="border-b border-tg-separator px-4 py-3 last:border-0">
-          <div class="flex items-baseline justify-between gap-3">
-            <span class="text-[15px]" :class="f.isShown ? 'font-semibold' : ''">{{ monthName(f.month) }}</span>
-            <span class="num text-[15px] font-semibold" :class="f.net > 0 ? 'text-income' : ''">
-              {{ formatCompact(f.net, 'UZS', { signed: true, type: f.net < 0 ? 'debit' : 'credit' }) }}
-            </span>
-          </div>
-          <div class="mt-2 space-y-1" aria-hidden="true">
-            <div class="h-[6px] rounded-full bg-muted/40" :style="{ width: `${f.incomeWidth}%` }" />
-            <div class="h-[6px] rounded-full" :class="f.isShown ? 'bg-hue' : 'bg-ink'" :style="{ width: `${f.spendingWidth}%` }" />
-          </div>
-          <div class="num mt-1.5 text-[13px] text-muted">
-            in {{ formatCompact(f.income, 'UZS') }} · out {{ formatCompact(f.spending, 'UZS') }} · {{ savedLabel(f.savings_rate) }}
-          </div>
-        </div>
-        <p v-if="flows.length === 0" class="px-4 py-4 text-[14px] text-muted">Nothing recorded yet.</p>
       </AppSection>
 
       <AppSection title="By category" :footer="stats.categories.has_last ? undefined : 'Comparison with the month before starts once there is one.'">
+        <div v-if="stats.categories.has_last" class="flex gap-4 px-4 pt-3 text-[13px] text-muted" aria-hidden="true">
+          <span class="flex items-center gap-1.5"><span class="h-[6px] w-3 rounded-full bg-ink" />This month</span>
+          <span class="flex items-center gap-1.5"><span class="h-[6px] w-3 rounded-full bg-muted/40" />{{ comparedWith === 'last month' ? 'Last month' : 'Same days last month' }}</span>
+        </div>
         <p v-if="categories.length === 0" class="px-4 py-4 text-[14px] text-muted">No spending this month.</p>
         <NuxtLink v-for="c in categories" :key="c.category" :to="{ path: '/transactions', query: { category: c.category } }"
                   class="block px-4 py-2.5 active:bg-fill">
@@ -128,8 +129,9 @@ const merchants = computed(() => {
             <span class="num shrink-0 text-[15px] font-semibold">{{ formatCompact(c.this, 'UZS') }}</span>
           </div>
           <div v-if="c.change" class="text-[13px] text-muted">{{ c.change }}</div>
-          <div class="mt-1.5 h-[3px] rounded-full bg-fill" aria-hidden="true">
-            <div class="h-[3px] rounded-full bg-ink" :style="{ width: `${c.width}%` }" />
+          <div class="mt-1.5 space-y-[3px]" aria-hidden="true">
+            <div class="h-[6px] rounded-full" :class="c.this ? 'bg-ink' : ''" :style="{ width: `${c.width}%` }" />
+            <div v-if="c.last !== null" class="h-[6px] rounded-full bg-muted/40" :style="{ width: `${c.lastWidth}%` }" />
           </div>
         </NuxtLink>
       </AppSection>

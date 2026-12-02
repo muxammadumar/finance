@@ -157,6 +157,8 @@ export interface Stats {
   /** compared_days: last month cut to this many days (a month still running). */
   categories: { has_last: boolean, compared_days: number | null, rows: CategoryChange[] }
   merchants: MerchantTotal[]
+  /** UZS spending per day; last month's for comparison, null before the data starts. */
+  daily: { this: number[], last: number[] | null }
   pace: { days: number, average_daily: number, projected: number | null }
   net_worth: {
     cards: number

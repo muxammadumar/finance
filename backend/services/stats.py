@@ -106,6 +106,17 @@ async def _spending_by_category(year: int, month: int, until_day: Optional[int])
     return {row["category"]: from_tiyin(row["total"]) for row in rows}
 
 
+async def daily_series(year: int, month: int) -> Dict[str, Any]:
+    """Spending per day this month, and last month's for comparison (None before the data)."""
+    last_ym = _shift(year, month, -1)
+    start = await first_month()
+    has_last = start is not None and last_ym >= start
+    return {
+        "this": await reports.daily_spending(year, month, CURRENCY),
+        "last": await reports.daily_spending(*last_ym, CURRENCY) if has_last else None,
+    }
+
+
 async def top_merchants(year: int, month: int) -> List[Dict[str, Any]]:
     debt_categories = tuple(DEBT_CATEGORIES.values())
     async with get_db() as db:

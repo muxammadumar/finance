@@ -95,6 +95,7 @@ async def stats_view(month: Optional[str] = None):
         "flows": flows,
         "categories": await stats.category_changes(year, month_num, until_day=_running_day(year, month_num)),
         "merchants": await stats.top_merchants(year, month_num),
+        "daily": await stats.daily_series(year, month_num),
         "pace": stats.pace(spending, year, month_num, _now().date()),
         "net_worth": stats.net_worth(await reports.balances(get_accounts()), await fx.usd_rate()),
     }

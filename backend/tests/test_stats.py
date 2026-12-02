@@ -104,6 +104,22 @@ def test_categories_include_one_that_stopped(db_path):  # noqa: F811
     assert rows[-1] == {"category": "Rent", "this": 0.0, "last": 90_000.0}
 
 
+def test_daily_series_for_this_and_last_month(db_path):  # noqa: F811
+    _insert(db_path, "debit", 100_000 * UZS, timestamp="2026-11-02 10:00", category="Taxi")
+    _insert(db_path, "debit", 40_000 * UZS, timestamp="2026-12-03 10:00", category="Taxi")
+
+    daily = run(stats.daily_series(2026, 12))
+
+    assert len(daily["this"]) == 31 and daily["this"][2] == 40_000.0
+    assert len(daily["last"]) == 30 and daily["last"][1] == 100_000.0
+
+
+def test_daily_series_has_no_last_month_before_the_data(db_path):  # noqa: F811
+    _insert(db_path, "debit", 40_000 * UZS, timestamp="2026-12-03 10:00")
+
+    assert run(stats.daily_series(2026, 12))["last"] is None
+
+
 # ---------------------------------------------------------------------------
 # Top merchants
 # ---------------------------------------------------------------------------
@@ -245,6 +261,7 @@ def test_stats_endpoint(client, db_path, monkeypatch):  # noqa: F811
     assert body["flows"][-1]["spending"] == 100_000.0
     assert body["categories"]["rows"][0]["category"] == "Taxi"
     assert body["merchants"][0]["merchant"] == "CAFE"
+    assert body["daily"]["this"][1] == 100_000.0
     assert body["pace"]["average_daily"] > 0
     assert body["net_worth"]["total"] == 2_000_000.0
 

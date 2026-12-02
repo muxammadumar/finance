@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dayAtX, niceTop } from '../app/utils/chart'
+import { cumulative, dayAtX, linePath, niceTop } from '../app/utils/chart'
 
 describe('niceTop', () => {
   it('rounds the largest day up to a readable tick', () => {
@@ -27,5 +27,25 @@ describe('dayAtX', () => {
   it('clamps outside the plot to the first and last day', () => {
     expect(dayAtX(-20, 300, 31)).toBe(1)
     expect(dayAtX(340, 300, 31)).toBe(31)
+  })
+})
+
+describe('cumulative', () => {
+  it('runs a total day by day', () => {
+    expect(cumulative([10, 0, 5, 20])).toEqual([10, 10, 15, 35])
+  })
+
+  it('stops after the given day', () => {
+    expect(cumulative([10, 0, 5, 20], 2)).toEqual([10, 10])
+  })
+})
+
+describe('linePath', () => {
+  it('joins points into one SVG path, rounded to tenths', () => {
+    expect(linePath([[0, 10], [5.04, 2], [10, 0]])).toBe('M0,10L5,2L10,0')
+  })
+
+  it('is empty without points', () => {
+    expect(linePath([])).toBe('')
   })
 })
