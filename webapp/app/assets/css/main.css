@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+/*
+ * Telegram sets --tg-theme-* on the page to match the user's Telegram theme
+ * (light or dark). The fallbacks only apply outside Telegram.
+ */
+@theme {
+  --color-tg-bg: var(--tg-theme-bg-color, #ffffff);
+  --color-tg-secondary: var(--tg-theme-secondary-bg-color, #efeff4);
+  --color-tg-section: var(--tg-theme-section-bg-color, #ffffff);
+  --color-tg-text: var(--tg-theme-text-color, #000000);
+  --color-tg-hint: var(--tg-theme-hint-color, #8e8e93);
+  --color-tg-link: var(--tg-theme-link-color, #2481cc);
+  --color-tg-button: var(--tg-theme-button-color, #2481cc);
+  --color-tg-button-text: var(--tg-theme-button-text-color, #ffffff);
+  --color-tg-accent: var(--tg-theme-accent-text-color, #2481cc);
+  --color-tg-destructive: var(--tg-theme-destructive-text-color, #e53935);
+  --color-tg-header: var(--tg-theme-section-header-text-color, #6d6d72);
+  --color-tg-separator: var(--tg-theme-section-separator-color, rgba(60, 60, 67, 0.18));
+  /* Telegram has no "positive" color; this green reads well on both themes. */
+  --color-income: #31a24c;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tg]) {
+    --tg-theme-bg-color: #212121;
+    --tg-theme-secondary-bg-color: #0f0f0f;
+    --tg-theme-section-bg-color: #212121;
+    --tg-theme-text-color: #ffffff;
+    --tg-theme-hint-color: #aaaaaa;
+    --tg-theme-section-header-text-color: #aaaaaa;
+    --tg-theme-section-separator-color: rgba(255, 255, 255, 0.08);
+  }
+}
+
+html,
+body {
+  background: var(--color-tg-secondary);
+  color: var(--color-tg-text);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+input,
+select,
+textarea {
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  outline: none;
+}

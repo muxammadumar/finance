@@ -29,6 +29,7 @@ from backend.api.internal import set_bot  # noqa: E402
 from backend.db.session import run_migrations  # noqa: E402
 from backend.services.transfers import link_all_transfers  # noqa: E402
 from backend.bot.handlers import BOT_COMMANDS  # noqa: E402
+from backend import webapp_static  # noqa: E402
 
 logging.basicConfig(
     level=logging.INFO,
@@ -54,6 +55,8 @@ app.add_middleware(
 )
 
 app.include_router(api_router)
+# The Telegram Mini App's static files under /app/ (data comes from /api/app).
+app.include_router(webapp_static.router)
 
 
 @app.get("/health")
@@ -64,6 +67,21 @@ async def health():
 # ---------------------------------------------------------------------------
 # Telegram bot setup
 # ---------------------------------------------------------------------------
+
+async def _set_menu_button(bot) -> None:
+    """Make the chat's menu button open the Mini App (when WEBAPP_URL is set)."""
+    if not config.WEBAPP_URL:
+        return
+    from telegram import MenuButtonWebApp, WebAppInfo
+
+    try:
+        await bot.set_chat_menu_button(
+            menu_button=MenuButtonWebApp(text="Finance", web_app=WebAppInfo(url=config.WEBAPP_URL))
+        )
+    except Exception:
+        # The bot works without it; the app just isn't one tap away.
+        logger.exception("Could not set the Mini App menu button")
+
 
 def _build_bot_app():
     """Build and return a ``telegram.ext.Application`` (or None)."""
@@ -108,6 +126,7 @@ async def _run() -> None:
         await bot_app.start()
         await bot_app.updater.start_polling(drop_pending_updates=True)
         await bot_app.bot.set_my_commands(BOT_COMMANDS)
+        await _set_menu_button(bot_app.bot)
         logger.info("Telegram bot started (polling)")
 
     # Start uvicorn as an async server

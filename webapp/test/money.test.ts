@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest'
+import {
+  currentMonth,
+  dayLabel,
+  formatMoney,
+  groupByDay,
+  monthLabel,
+  nowTimestamp,
+  parseAmount,
+  shiftMonth,
+} from '../app/utils/money'
+
+describe('formatMoney', () => {
+  it('groups thousands and keeps two decimals', () => {
+    expect(formatMoney(14100000.8, 'UZS')).toBe('14,100,000.80 UZS')
+  })
+
+  it('adds a sign when asked', () => {
+    expect(formatMoney(2500, 'UZS', { signed: true, type: 'debit' })).toBe('−2,500.00 UZS')
+    expect(formatMoney(1700, 'UZS', { signed: true, type: 'credit' })).toBe('+1,700.00 UZS')
+  })
+
+  it('never shows a minus for negative input unless signed', () => {
+    expect(formatMoney(-50000, 'USD')).toBe('50,000.00 USD')
+  })
+})
+
+describe('months', () => {
+  it('formats the current month from a date', () => {
+    expect(currentMonth(new Date(2026, 11, 2))).toBe('2026-12')
+  })
+
+  it('moves across year boundaries', () => {
+    expect(shiftMonth('2026-12', 1)).toBe('2027-01')
+    expect(shiftMonth('2026-01', -1)).toBe('2025-12')
+  })
+
+  it('labels a month', () => {
+    expect(monthLabel('2026-12')).toBe('December 2026')
+  })
+})
+
+describe('days', () => {
+  const today = new Date(2026, 11, 2, 21, 0)
+
+  it('labels today, yesterday and older days', () => {
+    expect(dayLabel('2026-12-02', today)).toBe('Today')
+    expect(dayLabel('2026-12-01', today)).toBe('Yesterday')
+    expect(dayLabel('2026-11-28', today)).toBe('28 November')
+  })
+
+  it('groups transactions by day keeping order', () => {
+    const groups = groupByDay([
+      { id: 3, timestamp: '2026-12-02 20:15' },
+      { id: 2, timestamp: '2026-12-02 12:11' },
+      { id: 1, timestamp: '2026-12-01 17:04' },
+    ])
+
+    expect(groups.map((g) => [g.day, g.items.map((t) => t.id)])).toEqual([
+      ['2026-12-02', [3, 2]],
+      ['2026-12-01', [1]],
+    ])
+  })
+
+  it('formats a timestamp like the backend', () => {
+    expect(nowTimestamp(new Date(2026, 11, 2, 9, 5))).toBe('2026-12-02 09:05')
+  })
+})
+
+describe('parseAmount', () => {
+  it.each([
+    ['45000', 45000],
+    ['45 000', 45000],
+    ['45k', 45000],
+    ['1.2m', 1200000],
+    ['1,5', 1.5],
+    ['20.50', 20.5],
+  ])('reads %s', (input, expected) => {
+    expect(parseAmount(input)).toBe(expected)
+  })
+
+  it.each(['', 'abc', '-5', '0'])('rejects %s', (input) => {
+    expect(parseAmount(input)).toBeNull()
+  })
+})

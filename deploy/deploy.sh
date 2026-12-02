@@ -34,6 +34,12 @@ ssh -o StrictHostKeyChecking=accept-new "$SERVER" "set -euo pipefail
   .venv/bin/pip install --quiet --disable-pip-version-check \
     -r scraper/requirements.txt -r backend/requirements.txt
 
+  # Telegram Mini App: static build the backend serves under /app/.
+  echo '    building webapp'
+  (cd webapp && export NUXT_TELEMETRY_DISABLED=1 \
+    && npm ci --no-audit --no-fund --loglevel=error >/dev/null \
+    && npx nuxi generate >/dev/null)
+
   # Pick up unit-file changes without a separate manual step.
   changed=0
   for unit in $UNITS; do
@@ -67,6 +73,10 @@ ssh "$SERVER" "set -euo pipefail
   done
   if ! curl -fsS --max-time 5 http://127.0.0.1:8000/health >/dev/null; then
     echo 'FAILED: backend /health did not answer' >&2
+    failed=1
+  fi
+  if ! curl -fsS --max-time 5 http://127.0.0.1:8000/app/ >/dev/null; then
+    echo 'FAILED: Mini App /app/ did not answer' >&2
     failed=1
   fi
   [[ \$failed -eq 0 ]] || exit 1

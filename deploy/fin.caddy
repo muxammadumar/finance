@@ -18,6 +18,19 @@ fin.bandli.uz {
 		reverse_proxy 172.20.0.1:8000
 	}
 
+	# Telegram Mini App: static files, and its API (every request must carry
+	# the owner's Telegram initData, checked in backend/api/webapp_auth.py).
+	handle /app* {
+		reverse_proxy 172.20.0.1:8000
+	}
+
+	handle /api/app/* {
+		request_body {
+			max_size 64KB
+		}
+		reverse_proxy 172.20.0.1:8000
+	}
+
 	handle {
 		respond 404
 	}

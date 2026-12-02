@@ -17,3 +17,5 @@ INGEST_TOKEN = os.getenv("INGEST_TOKEN", "")
 # Typed entries ("spent 20$ cash on dinner") are read by this model.
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
 OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "anthropic/claude-haiku-5.5")
+# Public URL of the Mini App; the bot's menu button opens it. Empty = no button.
+WEBAPP_URL = os.getenv("WEBAPP_URL", "")
