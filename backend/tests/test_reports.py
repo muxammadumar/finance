@@ -103,23 +103,6 @@ def test_account_without_data_has_no_balance(db_path):
 
 
 # ---------------------------------------------------------------------------
-# debts
-# ---------------------------------------------------------------------------
-
-def test_debts_net_out_per_currency(db_path):
-    _insert(db_path, "debit", 30000000, "Cash UZS", "2026-12-01 10:00", "Lent money")
-    _insert(db_path, "credit", 20000000, "***1111", "2026-12-02 10:00", "Debt returned")
-    _insert(db_path, "credit", 10000, "Cash USD", "2026-12-02 10:00", "Borrowed money", currency="USD")
-    _insert(db_path, "debit", 3000, "Cash USD", "2026-12-02 11:00", "Debt repayment", currency="USD")
-
-    debts = asyncio.run(reports.debts())
-
-    assert debts["UZS"]["owed_to_you"] == 100000.00
-    assert debts["UZS"]["you_owe"] == 0.0
-    assert debts["USD"]["you_owe"] == 70.00
-
-
-# ---------------------------------------------------------------------------
 # analytics API no longer mixes currencies
 # ---------------------------------------------------------------------------
 
@@ -156,27 +139,20 @@ def test_format_balances_and_debts():
         {"account": "Cash USD", "label": "Cash dollars", "currency": "USD", "amount": 780.0, "as_of": None},
         {"account": "***2222", "label": "Visa", "currency": "UZS", "amount": None, "as_of": None},
     ])
-    debts_text = format_debts({"UZS": {"lent": 300000.0, "returned": 200000.0, "borrowed": 0.0,
-                                       "repaid": 0.0, "owed_to_you": 100000.0, "you_owe": 0.0}})
-
     assert "36,126.67 UZS" in balances_text and "780.00 USD" in balances_text
     assert "no data" in balances_text
-    assert "100,000.00 UZS" in debts_text
 
 
-def test_debts_from_before_tracking_never_show_negative():
-    text = format_debts({"UZS": {"lent": 0.0, "returned": 680000.0, "borrowed": 0.0,
-                                 "repaid": 368320.0, "owed_to_you": -680000.0, "you_owe": -368320.0}})
+def test_format_debts_per_person_without_minus_signs():
+    text = format_debts([
+        {"person": "Javohir", "currency": "UZS", "amount": 100000.0},
+        {"person": "Temur", "currency": "UZS", "amount": -50000.0},
+    ])
 
-    assert "-" not in text.replace("Lent money / Debt returned", "").replace("Borrowed money / Debt repayment", "")
-    assert "680,000.00" in text and "368,320.00" in text
-    assert "before tracking" in text
+    assert "Owe you:" in text and "Javohir: 100,000.00 UZS" in text
+    assert "You owe:" in text and "Temur: 50,000.00 UZS" in text
+    assert "-" not in text
 
 
-def test_debts_report_includes_totals(db_path):
-    _insert(db_path, "credit", 68000000, "***1111", "2026-12-02 10:00", "Debt returned")
-
-    debts = asyncio.run(reports.debts())
-
-    assert debts["UZS"]["returned"] == 680000.00
-    assert debts["UZS"]["lent"] == 0.0
+def test_format_debts_empty():
+    assert "Nobody owes" in format_debts([])

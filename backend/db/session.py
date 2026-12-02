@@ -81,6 +81,29 @@ _ADDED_COLUMNS = (
     ("notes", "TEXT"),
     ("kind", "TEXT"),
     ("linked_tx_id", "INTEGER"),
+    # Part of a payment others owe back after a split (backend/services/debts.py).
+    ("shared_amount", "INTEGER"),
+)
+
+_CREATE_TABLES = (
+    # Per-person debt ledger: + they owe the user, - the user owes them (tiyin).
+    """CREATE TABLE IF NOT EXISTS debt_entries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        person TEXT NOT NULL,
+        amount INTEGER NOT NULL,
+        currency TEXT NOT NULL,
+        note TEXT,
+        timestamp TEXT NOT NULL,
+        transaction_id INTEGER REFERENCES transactions(id),
+        created_at TEXT DEFAULT (datetime('now'))
+    )""",
+    # Which transaction a bot message shows, so replies can refer to it.
+    """CREATE TABLE IF NOT EXISTS bot_messages (
+        chat_id INTEGER NOT NULL,
+        message_id INTEGER NOT NULL,
+        transaction_id INTEGER NOT NULL REFERENCES transactions(id),
+        PRIMARY KEY (chat_id, message_id)
+    )""",
 )
 
 
@@ -102,3 +125,6 @@ async def run_migrations() -> None:
             except Exception:
                 # Column already exists -- nothing to do.
                 pass
+        for statement in _CREATE_TABLES:
+            await db.execute(statement)
+        await db.commit()

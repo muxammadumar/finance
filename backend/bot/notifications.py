@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+
+from backend.services import bot_messages
+
+logger = logging.getLogger(__name__)
 
 
 # Quick-pick buttons: debits get expense categories, credits get income ones.
@@ -105,11 +110,16 @@ async def send_transaction_notification(
     )
 
     keyboard = _build_keyboard(tx_id, tx_type)
-    await bot.send_message(
+    message = await bot.send_message(
         chat_id=int(chat_id),
         text=text,
         reply_markup=keyboard,
     )
+    # So a reply ("split with Ali and Temur") knows which transaction it is about.
+    try:
+        await bot_messages.remember(message.chat_id, message.message_id, tx_id)
+    except Exception:
+        logger.exception("Could not remember message for tx %s", tx_id)
 
 
 async def send_transfer_notification(

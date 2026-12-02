@@ -8,21 +8,17 @@ cash account's balance.
 
 from __future__ import annotations
 
-from collections import defaultdict
 from typing import Any, Dict, List
 
 from backend.db.models import from_tiyin
 from backend.db.session import get_db
 from backend.services.accounts import is_card
+from backend.services.debts import DEBT_CATEGORIES
 from backend.services.transactions import COUNTED_ONLY
 
 UNCATEGORIZED = "Uncategorized"
 DEFAULT_CURRENCY = "UZS"
 _KNOWN_CURRENCIES = ("UZS", "USD")
-
-# Debt categories (backend/bot/notifications.py) and which way they move.
-_LENT, _RETURNED = "Lent money", "Debt returned"
-_BORROWED, _REPAID = "Borrowed money", "Debt repayment"
 
 
 async def month_report(year: int, month: int) -> Dict[str, Dict[str, Any]]:
@@ -31,13 +27,19 @@ async def month_report(year: int, month: int) -> Dict[str, Dict[str, Any]]:
     Returns ``{currency: {"income": [(category, total)], "expense": [...],
     "income_total": x, "expense_total": y}}``; categories largest first.
     """
+    debt_categories = tuple(DEBT_CATEGORIES.values())
     async with get_db() as db:
+        # Of a split payment only the user's own part is spending; loans and
+        # repayments only move debts (see backend/services/debts.py).
         cursor = await db.execute(
-            "SELECT currency, type, COALESCE(category, ?) AS category, SUM(amount) AS total "
+            "SELECT currency, type, COALESCE(category, ?) AS category, "
+            "SUM(CASE WHEN type = 'debit' THEN amount - COALESCE(shared_amount, 0) ELSE amount END) AS total "
             "FROM transactions WHERE timestamp LIKE ? AND " + COUNTED_ONLY + " "
+            "AND COALESCE(category, '') NOT IN (?, ?, ?, ?) "
             "GROUP BY currency, type, COALESCE(category, ?) "
+            "HAVING total > 0 "
             "ORDER BY total DESC, category",
-            (UNCATEGORIZED, "%04d-%02d%%" % (year, month), UNCATEGORIZED),
+            (UNCATEGORIZED, "%04d-%02d%%" % (year, month), *debt_categories, UNCATEGORIZED),
         )
         rows = await cursor.fetchall()
 
@@ -99,30 +101,3 @@ def _currency_of(account: str) -> str:
     return suffix if suffix in _KNOWN_CURRENCIES else DEFAULT_CURRENCY
 
 
-async def debts() -> Dict[str, Dict[str, float]]:
-    """Open debts per currency: what others owe you and what you owe."""
-    async with get_db() as db:
-        cursor = await db.execute(
-            "SELECT currency, category, SUM(amount) AS total FROM transactions "
-            "WHERE category IN (?, ?, ?, ?) GROUP BY currency, category",
-            (_LENT, _RETURNED, _BORROWED, _REPAID),
-        )
-        rows = await cursor.fetchall()
-
-    totals = defaultdict(lambda: defaultdict(int))  # type: Dict[str, Dict[str, int]]
-    for row in rows:
-        totals[row["currency"]][row["category"]] += row["total"]
-
-    # Nets can be negative: a repayment recorded here may be for a debt from
-    # before tracking started. Display decides how to show that.
-    return {
-        currency: {
-            "lent": from_tiyin(t[_LENT]),
-            "returned": from_tiyin(t[_RETURNED]),
-            "borrowed": from_tiyin(t[_BORROWED]),
-            "repaid": from_tiyin(t[_REPAID]),
-            "owed_to_you": from_tiyin(t[_LENT] - t[_RETURNED]),
-            "you_owe": from_tiyin(t[_BORROWED] - t[_REPAID]),
-        }
-        for currency, t in totals.items()
-    }

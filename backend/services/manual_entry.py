@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional
 
 from backend.db.models import to_tiyin
 from backend.db.session import get_db
+from backend.services import debts
 from backend.services import transactions as svc
 from backend.services.accounts import is_card
 from backend.services.ai_entry import TIMESTAMP_FORMAT, Entry
@@ -35,7 +36,19 @@ class EntrySaveError(Exception):
 
 
 async def save_entry(entry: Entry) -> List[Dict[str, Any]]:
-    """Save *entry*; returns the transactions it created or updated."""
+    """Save *entry*; returns the transactions it created or updated.
+
+    A ``debt`` entry moves no money, so it creates no transaction: it is only
+    recorded in the per-person ledger and the result is empty.
+    """
+    if entry.kind == "debt":
+        await debts.add_iou(
+            entry.person, entry.direction, entry.amount, entry.currency,
+            entry.description or None, entry.timestamp,
+        )
+        logger.info("[entry] saved debt with %s", entry.person)
+        return []
+
     async with get_db() as db:
         if entry.kind in ("expense", "income"):
             tx_type = "debit" if entry.kind == "expense" else "credit"
@@ -43,6 +56,12 @@ async def save_entry(entry: Entry) -> List[Dict[str, Any]]:
             await db.execute(
                 "UPDATE transactions SET category = ? WHERE id = ?", (entry.category, tx_id)
             )
+            debt_type = debts.DEBT_TYPE_BY_CATEGORY.get(entry.category)
+            if entry.person and debt_type:
+                await debts.add_entry(
+                    db, entry.person, debts.signed_amount(debt_type, to_tiyin(entry.amount)),
+                    entry.currency, entry.description or None, entry.timestamp, tx_id,
+                )
             ids = [tx_id]
         else:
             source = await _side(db, entry, "debit", entry.account, entry.amount, entry.currency)
