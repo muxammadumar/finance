@@ -92,6 +92,9 @@ _PATTERNS = [
 ]
 
 
+_SPACE_FOLD = str.maketrans({"\xa0": " ", " ": " ", " ": " "})
+
+
 def _to_float(amount: str) -> float:
     return float(amount.replace(" ", "").replace(",", "."))
 
@@ -109,7 +112,9 @@ def parse_uzum_sms(text: Optional[str], received_at: str) -> Optional[Dict[str, 
     """
     if not isinstance(text, str):
         return None
-    stripped = text.strip()
+    # Uzum separates thousands with U+00A0 ("10\xa0000"); fold such spaces
+    # into plain ones so one amount pattern fits every message.
+    stripped = text.translate(_SPACE_FOLD).strip()
     if not stripped:
         return None
 

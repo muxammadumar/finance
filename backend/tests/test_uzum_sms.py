@@ -99,6 +99,20 @@ def test_card_credited_two_line_format_without_decimals():
     assert tx["balance"] == 575343.74
 
 
+def test_non_breaking_space_thousands_separator():
+    # Real Uzum SMS use U+00A0 between thousands groups.
+    tx = parse("Card credited\n10\xa0000 UZS from IVANOV IVAN, card *1234. Available: 575\xa0343,74 UZS\n")
+
+    assert tx["amount"] == 10000.00
+    assert tx["balance"] == 575343.74
+
+
+def test_narrow_no_break_space_thousands_separator():
+    tx = parse("Purchase, card *1234: 1 250,00 UZS, SHOP. Available balance: 2 000,00 UZS")
+
+    assert tx["amount"] == 1250.00
+
+
 def test_card_credited_with_crlf_line_break():
     tx = parse("Card credited\r\n500,50 UZS from SHOP, card *1234. Available: 1 000 UZS")
 
