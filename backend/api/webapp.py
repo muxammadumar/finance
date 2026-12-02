@@ -1,0 +1,224 @@
+"""API for the Telegram Mini App (the web UI opened from the bot).
+
+Every route requires the owner's Telegram initData (see webapp_auth). This is
+the second router reachable from the internet, next to /api/ingest/sms.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Dict, List, Literal, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from backend.api.webapp_auth import require_owner
+from backend.bot.notifications import EXPENSE_CATEGORIES, INCOME_CATEGORIES
+from backend.services import debts, reports
+from backend.services import transactions as svc
+from backend.services.accounts import get_accounts, is_card
+from backend.services.ai_entry import TASHKENT, TIMESTAMP_FORMAT, AIEntryError, build_entry
+from backend.services.manual_entry import EntrySaveError, save_entry
+
+router = APIRouter(prefix="/api/app", tags=["webapp"], dependencies=[Depends(require_owner)])
+
+MAX_PAGE_SIZE = 100
+MAX_TEXT = 200
+
+
+def _now() -> datetime:
+    return datetime.now(TASHKENT)
+
+
+def _parse_month(month: Optional[str]):
+    if not month:
+        now = _now()
+        return now.year, now.month
+    try:
+        parsed = datetime.strptime(month, "%Y-%m")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="month must be YYYY-MM")
+    return parsed.year, parsed.month
+
+
+async def _transaction_or_404(tx_id: int) -> Dict[str, Any]:
+    tx = await svc.get_transaction(tx_id)
+    if tx is None:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    return tx
+
+
+# ---------------------------------------------------------------------------
+# Read
+# ---------------------------------------------------------------------------
+
+@router.get("/meta")
+async def meta():
+    return {
+        "accounts": [
+            {"name": name, "label": label, "is_card": is_card(name)}
+            for name, label in get_accounts().items()
+        ],
+        "expense_categories": EXPENSE_CATEGORIES,
+        "income_categories": INCOME_CATEGORIES,
+    }
+
+
+@router.get("/summary")
+async def summary(month: Optional[str] = None):
+    year, month_num = _parse_month(month)
+    return {
+        "year": year,
+        "month_number": month_num,
+        "month": await reports.month_report(year, month_num),
+        "balances": await reports.balances(get_accounts()),
+        "debts": await debts.person_balances(),
+    }
+
+
+@router.get("/transactions")
+async def transactions(
+    month: Optional[str] = None,
+    card: Optional[str] = None,
+    category: Optional[str] = None,
+    type: Optional[Literal["debit", "credit"]] = None,
+    q: Optional[str] = Query(None, max_length=MAX_TEXT),
+    page: int = Query(1, ge=1),
+    per_page: int = Query(50, ge=1, le=MAX_PAGE_SIZE),
+):
+    month_prefix = None
+    if month:
+        year, month_num = _parse_month(month)
+        month_prefix = "%04d-%02d" % (year, month_num)
+    rows, total = await svc.search_transactions(
+        month_prefix=month_prefix, card=card, category=category, tx_type=type,
+        query=q, page=page, per_page=per_page,
+    )
+    return {"transactions": rows, "total": total, "page": page, "per_page": per_page}
+
+
+@router.get("/debts/{person}")
+async def debt_history(person: str):
+    return await debts.person_history(person)
+
+
+# ---------------------------------------------------------------------------
+# Transaction edits
+# ---------------------------------------------------------------------------
+
+class TransactionPatch(BaseModel):
+    category: Optional[str] = Field(None, max_length=MAX_TEXT)
+    notes: Optional[str] = Field(None, max_length=MAX_TEXT)
+
+
+@router.patch("/transactions/{tx_id}")
+async def update_transaction(tx_id: int, body: TransactionPatch):
+    tx = await _transaction_or_404(tx_id)
+    sent = body.model_fields_set
+    category = body.category if "category" in sent else tx["category"]
+    notes = body.notes if "notes" in sent else tx["notes"]
+    return await svc.categorize_transaction(tx_id, category, notes)
+
+
+class Share(BaseModel):
+    person: str = Field(..., min_length=1, max_length=MAX_TEXT)
+    amount: float = Field(..., gt=0)
+
+
+class SplitBody(BaseModel):
+    shares: List[Share] = Field(..., min_length=1)
+
+
+@router.post("/transactions/{tx_id}/split")
+async def split(tx_id: int, body: SplitBody):
+    await _transaction_or_404(tx_id)
+    try:
+        await debts.split_transaction(tx_id, [(s.person, s.amount) for s in body.shares])
+    except debts.DebtError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return await svc.get_transaction(tx_id)
+
+
+class DebtPaymentBody(BaseModel):
+    person: str = Field(..., min_length=1, max_length=MAX_TEXT)
+    debt_type: Literal["lent", "returned", "borrowed", "repaid"]
+
+
+@router.post("/transactions/{tx_id}/debt")
+async def mark_debt_payment(tx_id: int, body: DebtPaymentBody):
+    await _transaction_or_404(tx_id)
+    try:
+        await debts.record_debt_payment(tx_id, body.person, body.debt_type)
+    except debts.DebtError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return await svc.get_transaction(tx_id)
+
+
+class KindBody(BaseModel):
+    kind: Optional[Literal["transfer"]] = None
+
+
+@router.post("/transactions/{tx_id}/kind")
+async def set_kind(tx_id: int, body: KindBody):
+    """Mark as a transfer between own accounts (not counted), or undo that."""
+    await _transaction_or_404(tx_id)
+    return await svc.set_transfer_kind(tx_id, body.kind == "transfer")
+
+
+# ---------------------------------------------------------------------------
+# Debts and new entries
+# ---------------------------------------------------------------------------
+
+class IouBody(BaseModel):
+    person: str = Field(..., min_length=1, max_length=MAX_TEXT)
+    direction: Literal["owes_me", "i_owe"]
+    amount: float = Field(..., gt=0)
+    currency: Literal["UZS", "USD"]
+    note: Optional[str] = Field(None, max_length=MAX_TEXT)
+
+
+@router.post("/debts")
+async def add_iou(body: IouBody):
+    await debts.add_iou(body.person, body.direction, body.amount, body.currency,
+                        body.note, _now().strftime(TIMESTAMP_FORMAT))
+    return await debts.person_history(body.person)
+
+
+class SettleBody(BaseModel):
+    currency: Literal["UZS", "USD"]
+
+
+@router.post("/debts/{person}/settle")
+async def settle(person: str, body: SettleBody):
+    """Record that the debt with *person* is paid off, without a transaction."""
+    try:
+        await debts.settle(person, body.currency, _now().strftime(TIMESTAMP_FORMAT))
+    except debts.DebtError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return await debts.person_history(person)
+
+
+class EntryBody(BaseModel):
+    kind: Literal["expense", "income", "transfer", "exchange", "debt"]
+    amount: float
+    currency: Literal["UZS", "USD"]
+    account: str
+    to_account: Optional[str] = None
+    to_amount: Optional[float] = None
+    to_currency: Optional[Literal["UZS", "USD"]] = None
+    category: Optional[str] = None
+    description: Optional[str] = Field(None, max_length=MAX_TEXT)
+    timestamp: Optional[str] = None
+    person: Optional[str] = Field(None, max_length=MAX_TEXT)
+    direction: Optional[Literal["owes_me", "i_owe"]] = None
+
+
+@router.post("/entries")
+async def add_entry(body: EntryBody):
+    """Same rules as a typed bot entry: validated, cards matched, cash inserted."""
+    try:
+        entry = build_entry(body.model_dump(), get_accounts(), _now())
+        saved = await save_entry(entry)
+    except (AIEntryError, EntrySaveError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"transactions": saved}

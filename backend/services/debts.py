@@ -126,6 +126,53 @@ async def record_debt_payment(tx_id: int, person: str, debt_type: str) -> None:
         await db.commit()
 
 
+async def person_history(person: str) -> Dict[str, Any]:
+    """One person's open balance per currency and all their entries, newest first."""
+    async with get_db() as db:
+        cursor = await db.execute(
+            "SELECT * FROM debt_entries WHERE lower(person) = lower(?) ORDER BY timestamp DESC, id DESC",
+            (" ".join(person.split()),),
+        )
+        rows = await cursor.fetchall()
+
+    totals = {}  # type: Dict[str, int]
+    for row in rows:
+        totals[row["currency"]] = totals.get(row["currency"], 0) + row["amount"]
+    return {
+        "person": rows[-1]["person"] if rows else person,
+        "balance": [
+            {"currency": currency, "amount": from_tiyin(total)}
+            for currency, total in sorted(totals.items()) if total
+        ],
+        "entries": [
+            {
+                "id": r["id"],
+                "amount": from_tiyin(r["amount"]),
+                "currency": r["currency"],
+                "note": r["note"],
+                "timestamp": r["timestamp"],
+                "transaction_id": r["transaction_id"],
+            }
+            for r in rows
+        ],
+    }
+
+
+async def settle(person: str, currency: str, timestamp: str) -> None:
+    """Close the open balance with *person* in *currency* (paid outside the tracker)."""
+    async with get_db() as db:
+        cursor = await db.execute(
+            "SELECT COALESCE(SUM(amount), 0) AS total FROM debt_entries "
+            "WHERE lower(person) = lower(?) AND currency = ?",
+            (" ".join(person.split()), currency),
+        )
+        total = (await cursor.fetchone())["total"]
+        if not total:
+            raise DebtError("Nothing open with %s in %s." % (person, currency))
+        await add_entry(db, person, -total, currency, "settled", timestamp)
+        await db.commit()
+
+
 async def person_balances() -> List[Dict[str, Any]]:
     """Open balances per person and currency; settled ones are left out."""
     async with get_db() as db:
