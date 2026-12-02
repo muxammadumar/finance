@@ -47,16 +47,24 @@ def format_balances(rows: List[Dict[str, Any]]) -> str:
 
 
 def format_debts(debts: Dict[str, Dict[str, float]]) -> str:
-    open_debts = {c: d for c, d in debts.items() if d["owed_to_you"] or d["you_owe"]}
-    if not open_debts:
-        return "\U0001f91d Debts\nNo open debts recorded."
+    if not debts:
+        return "\U0001f91d Debts\nNo debts recorded."
 
     lines = ["\U0001f91d Debts"]
-    for currency, d in sorted(open_debts.items()):
-        if d["owed_to_you"]:
-            lines.append("Owed to you: %s" % _money(d["owed_to_you"], currency))
-        if d["you_owe"]:
-            lines.append("You owe: %s" % _money(d["you_owe"], currency))
+    predates_tracking = False
+    for currency, d in sorted(debts.items()):
+        lines.append("")
+        lines.append("[%s]" % currency)
+        lines.append("You lent %s, got back %s → still owed to you: %s" % (
+            _money(d["lent"], currency), _money(d["returned"], currency),
+            _money(max(d["owed_to_you"], 0.0), currency)))
+        lines.append("You borrowed %s, repaid %s → you still owe: %s" % (
+            _money(d["borrowed"], currency), _money(d["repaid"], currency),
+            _money(max(d["you_owe"], 0.0), currency)))
+        predates_tracking = predates_tracking or d["owed_to_you"] < 0 or d["you_owe"] < 0
     lines.append("")
+    if predates_tracking:
+        lines.append("Some repayments are for debts from before tracking started, "
+                     "so they have no matching loan here.")
     lines.append("From the categories Lent money / Debt returned and Borrowed money / Debt repayment.")
     return "\n".join(lines)

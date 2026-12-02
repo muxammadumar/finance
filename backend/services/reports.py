@@ -113,8 +113,14 @@ async def debts() -> Dict[str, Dict[str, float]]:
     for row in rows:
         totals[row["currency"]][row["category"]] += row["total"]
 
+    # Nets can be negative: a repayment recorded here may be for a debt from
+    # before tracking started. Display decides how to show that.
     return {
         currency: {
+            "lent": from_tiyin(t[_LENT]),
+            "returned": from_tiyin(t[_RETURNED]),
+            "borrowed": from_tiyin(t[_BORROWED]),
+            "repaid": from_tiyin(t[_REPAID]),
             "owed_to_you": from_tiyin(t[_LENT] - t[_RETURNED]),
             "you_owe": from_tiyin(t[_BORROWED] - t[_REPAID]),
         }
