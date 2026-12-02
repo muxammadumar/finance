@@ -34,3 +34,6 @@ Thumbs.db
 *.sqlite3
 *.db-shm
 *.db-wal
+
+# Mini App test mode working copy (tools/testmode.py)
+.testmode/
