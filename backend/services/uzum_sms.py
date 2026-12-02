@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Dict, Optional, Tuple
 from zoneinfo import ZoneInfo
 
@@ -24,6 +24,8 @@ logger = logging.getLogger(__name__)
 
 TASHKENT = ZoneInfo("Asia/Tashkent")
 TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M"  # matches the CardXabar transactions
+# SMS and app notification for one payment arrive within seconds of each other.
+DUPLICATE_WINDOW = timedelta(minutes=10)
 
 # "2500,00" / "4.99" / "1 250 000,50" / "10 000"
 _AMT = r"\d[\d ]*(?:[.,]\d{2})?"
@@ -54,6 +56,15 @@ _PATTERNS = [
         re.compile(
             r"^(?P<desc>Card credited)\s+"
             r"(?P<amount>%s) (?P<currency>%s) from (?P<merchant>.+?), card \*(?P<card>\d{4})\. "
+            r"Available: (?P<balance>%s) %s$" % (_AMT, _CUR, _AMT, _CUR)
+        ),
+    ),
+    (
+        # Two-line format: "Transfer sent\n500 000 UZS, card *1234, P2P ...."
+        "debit",
+        re.compile(
+            r"^(?P<desc>Transfer sent)\s+"
+            r"(?P<amount>%s) (?P<currency>%s), card \*(?P<card>\d{4}), (?P<merchant>.+?)\. "
             r"Available: (?P<balance>%s) %s$" % (_AMT, _CUR, _AMT, _CUR)
         ),
     ),
@@ -135,6 +146,28 @@ def parse_uzum_sms(text: Optional[str], received_at: str) -> Optional[Dict[str, 
     return None
 
 
+async def _is_same_payment_recently_saved(db, parsed: Dict[str, Any], now: datetime) -> bool:
+    """True if this payment arrived already, e.g. by SMS and app notification.
+
+    The SMS and the notification for one payment can differ in whitespace,
+    so match on card + type + amount + balance; the running balance makes a
+    genuine repeat payment distinct.
+    """
+    cutoff = (now - DUPLICATE_WINDOW).strftime(TIMESTAMP_FORMAT)
+    cursor = await db.execute(
+        "SELECT 1 FROM transactions "
+        "WHERE card = ? AND type = ? AND amount = ? AND balance = ? AND timestamp >= ?",
+        (
+            parsed["card"],
+            parsed["type"],
+            to_tiyin(parsed["amount"]),
+            to_tiyin(parsed["balance"]),
+            cutoff,
+        ),
+    )
+    return await cursor.fetchone() is not None
+
+
 async def ingest_sms(text: str, now: Optional[datetime] = None) -> Tuple[str, Optional[Dict[str, Any]]]:
     """Store an SMS and, if it is a transaction, the parsed transaction.
 
@@ -143,7 +176,8 @@ async def ingest_sms(text: str, now: Optional[datetime] = None) -> Tuple[str, Op
     stored; the balance in every alert makes real repeats distinct).
     """
     stripped = text.strip()
-    received_at = (now or datetime.now(TASHKENT)).strftime(TIMESTAMP_FORMAT)
+    now = now or datetime.now(TASHKENT)
+    received_at = now.strftime(TIMESTAMP_FORMAT)
     parsed = parse_uzum_sms(stripped, received_at)
 
     async with get_db() as db:
@@ -153,6 +187,10 @@ async def ingest_sms(text: str, now: Optional[datetime] = None) -> Tuple[str, Op
             (stripped,),
         )
         if await cursor.fetchone():
+            return "duplicate", None
+
+        if parsed is not None and await _is_same_payment_recently_saved(db, parsed, now):
+            logger.info("[sms] same payment already saved (SMS + app notification)")
             return "duplicate", None
 
         cursor = await db.execute(

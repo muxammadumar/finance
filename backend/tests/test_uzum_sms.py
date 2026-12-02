@@ -99,6 +99,20 @@ def test_card_credited_two_line_format_without_decimals():
     assert tx["balance"] == 575343.74
 
 
+def test_transfer_sent_is_debit_with_destination_as_merchant():
+    tx = parse(
+        "Transfer sent\n500\xa0000 UZS, card *1234, P2P VISAUZUM TO UZCARD. "
+        "Available: 75\xa0343,74 UZS\n"
+    )
+
+    assert tx["type"] == "debit"
+    assert tx["description"] == "Transfer sent"
+    assert tx["amount"] == 500000.00
+    assert tx["card"] == "***1234"
+    assert tx["merchant"] == "P2P VISAUZUM TO UZCARD"
+    assert tx["balance"] == 75343.74
+
+
 def test_non_breaking_space_thousands_separator():
     # Real Uzum SMS use U+00A0 between thousands groups.
     tx = parse("Card credited\n10\xa0000 UZS from IVANOV IVAN, card *1234. Available: 575\xa0343,74 UZS\n")

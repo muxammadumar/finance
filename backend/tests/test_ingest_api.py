@@ -81,6 +81,24 @@ def test_same_sms_twice_is_saved_once(client, db_path):
     assert _rows(db_path, "SELECT COUNT(*) FROM transactions") == [(1,)]
 
 
+def test_sms_and_push_for_same_payment_are_saved_once(client, db_path):
+    # The SMS and the app notification for one payment can differ in
+    # whitespace; card + type + amount + balance identifies the payment.
+    _post(client, "Card credited\n10\xa0000 UZS from IVANOV IVAN, card *1234. Available: 575\xa0343,74 UZS")
+    resp = _post(client, "Card credited 10 000 UZS from IVANOV IVAN, card *1234. Available: 575 343,74 UZS")
+
+    assert resp.json()["status"] == "duplicate"
+    assert _rows(db_path, "SELECT COUNT(*) FROM transactions") == [(1,)]
+
+
+def test_same_amount_with_different_balance_is_a_new_payment(client, db_path):
+    _post(client, "Purchase, card *1234: 2500,00 UZS, SHOP. Available balance: 5000,00 UZS")
+    resp = _post(client, "Purchase, card *1234: 2500,00 UZS, SHOP. Available balance: 2500,00 UZS")
+
+    assert resp.json()["status"] == "saved"
+    assert _rows(db_path, "SELECT COUNT(*) FROM transactions") == [(2,)]
+
+
 def test_wrong_token_is_rejected(client, db_path):
     resp = _post(client, PURCHASE, token="wrong")
 
