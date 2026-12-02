@@ -28,6 +28,7 @@ MAX_FUTURE_SKEW = timedelta(days=1)
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 REQUEST_TIMEOUT_SECONDS = 30
 MAX_OUTPUT_TOKENS = 400
+MAX_ATTEMPTS = 2
 CURRENCIES = ("UZS", "USD")
 
 
@@ -208,11 +209,19 @@ async def parse_text(
     owns_client = client is None
     client = client or httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS)
     try:
-        response = await client.post(
-            OPENROUTER_URL, json=body, headers={"Authorization": "Bearer %s" % api_key}
-        )
-        response.raise_for_status()
-        content = response.json()["choices"][0]["message"]["content"]
+        content = None
+        # OpenRouter now and then returns an empty message; the same request
+        # succeeds on a second try.
+        for _ in range(MAX_ATTEMPTS):
+            response = await client.post(
+                OPENROUTER_URL, json=body, headers={"Authorization": "Bearer %s" % api_key}
+            )
+            response.raise_for_status()
+            content = response.json()["choices"][0]["message"]["content"]
+            if content:
+                break
+        if not content:
+            raise AIEntryError("The AI gave an empty answer, please try again.")
         data = json.loads(content)
     except httpx.HTTPError as exc:
         logger.error("OpenRouter request failed: %s", exc)

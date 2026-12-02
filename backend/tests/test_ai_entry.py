@@ -207,6 +207,26 @@ def test_parse_text_invalid_json_raises_entry_error():
                                client=_client(lambda r: httpx.Response(200, json=reply))))
 
 
+def test_parse_text_retries_once_on_empty_content():
+    replies = [
+        {"choices": [{"message": {"content": None}}]},
+        {"choices": [{"message": {"content": json.dumps(_data())}}]},
+    ]
+
+    entry = asyncio.run(parse_text("x", ACCOUNTS, NOW, api_key="k", model="m",
+                                   client=_client(lambda r: httpx.Response(200, json=replies.pop(0)))))
+
+    assert entry.amount == 20
+
+
+def test_parse_text_empty_content_twice_asks_to_try_again():
+    empty = {"choices": [{"message": {"content": None}}]}
+
+    with pytest.raises(AIEntryError, match="try again"):
+        asyncio.run(parse_text("x", ACCOUNTS, NOW, api_key="k", model="m",
+                               client=_client(lambda r: httpx.Response(200, json=empty))))
+
+
 def test_parse_text_without_api_key_raises_entry_error():
     with pytest.raises(AIEntryError):
         asyncio.run(parse_text("x", ACCOUNTS, NOW, api_key="", model="m"))
