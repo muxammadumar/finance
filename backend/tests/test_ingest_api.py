@@ -65,6 +65,28 @@ def test_transaction_sms_is_saved_in_tiyin(client, db_path):
     assert body["transaction_id"] is not None
 
 
+@pytest.mark.parametrize("separator", ["\n", "\r\n", " "])
+def test_two_line_purchase_sms_is_saved_in_tiyin(client, db_path, separator):
+    text = "Purchase" + separator + (
+        "2\xa0500 UZS, card *4321, OOO EXAMPLE MERCHANT T. Available: 68\xa0743,74 UZS"
+    )
+
+    resp = _post(client, text)
+
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "saved"
+    rows = _rows(db_path, "SELECT type, description, amount, currency, card, merchant, balance FROM transactions")
+    assert rows == [("debit", "Purchase", 250000, "UZS", "***4321", "OOO EXAMPLE MERCHANT T", 6874374)]
+
+
+def test_cashback_credited_sms_is_saved_as_credit(client, db_path):
+    resp = _post(client, "Cashback credited\n1\xa0700 UZS, card *4321. Available: 70\xa0443,74 UZS")
+
+    assert resp.json()["status"] == "saved"
+    rows = _rows(db_path, "SELECT type, description, amount, card, merchant, balance FROM transactions")
+    assert rows == [("credit", "Cashback credited", 170000, "***4321", "Uzum Bank", 7044374)]
+
+
 def test_non_transaction_sms_is_kept_raw_only(client, db_path):
     resp = _post(client, "PIN code for your card *1234 has been changed")
 

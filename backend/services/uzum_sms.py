@@ -3,8 +3,15 @@
 The Visa card isn't covered by the Telegram notification bots, so its SMS
 alerts are forwarded from the phone (iOS Shortcuts) to POST /api/ingest/sms.
 
-Two SMS formats exist: the current English one ("Purchase, card *1234: ...")
-and an older transliterated Russian one ("Spisanie, karta ****1234: ...").
+Three layouts exist:
+
+- the current two-line English one: a title line ("Purchase", "Withdrawal",
+  "Transfer sent", "Card credited", "Cashback credited"), then the body
+  ("2 500 UZS, card *1234, SHOP. Available: 68 743,74 UZS"). The line break
+  may arrive as "\\n", "\\r\\n" or a single space;
+- an older one-line English one ("Purchase, card *1234: ...");
+- an older transliterated Russian one ("Spisanie, karta ****1234: ...").
+
 The SMS carries no timestamp, so the arrival time is used.
 """
 
@@ -60,11 +67,23 @@ _PATTERNS = [
         ),
     ),
     (
-        # Two-line format: "Transfer sent\n500 000 UZS, card *1234, P2P ...."
+        # Two-line format: "Purchase\n2 500 UZS, card *1234, SHOP. Available: ..."
+        # (also "Transfer sent" / "Withdrawal"). The merchant may contain dots
+        # and commas, so it runs greedily up to the last ". Available:".
         "debit",
         re.compile(
-            r"^(?P<desc>Transfer sent)\s+"
-            r"(?P<amount>%s) (?P<currency>%s), card \*(?P<card>\d{4}), (?P<merchant>.+?)\. "
+            r"^(?P<desc>Purchase|Withdrawal|Transfer sent)\s+"
+            r"(?P<amount>%s) (?P<currency>%s), card \*(?P<card>\d{4}), (?P<merchant>.+)\. "
+            r"Available: (?P<balance>%s) %s$" % (_AMT, _CUR, _AMT, _CUR)
+        ),
+    ),
+    (
+        # Two-line format: "Cashback credited\n1 700 UZS, card *1234. Available: ..."
+        # No merchant in the text; _FIXED_MERCHANTS supplies it.
+        "credit",
+        re.compile(
+            r"^(?P<desc>Cashback credited)\s+"
+            r"(?P<amount>%s) (?P<currency>%s), card \*(?P<card>\d{4})\. "
             r"Available: (?P<balance>%s) %s$" % (_AMT, _CUR, _AMT, _CUR)
         ),
     ),
@@ -102,6 +121,10 @@ _PATTERNS = [
     ),
 ]
 
+# Merchant for formats whose text names none; matches the older
+# "Cashback top-up from Uzum Bank" alert so both land on one merchant.
+_FIXED_MERCHANTS = {"Cashback credited": "Uzum Bank"}
+
 
 _SPACE_FOLD = str.maketrans({"\xa0": " ", " ": " ", " ": " "})
 
@@ -132,13 +155,14 @@ def parse_uzum_sms(text: Optional[str], received_at: str) -> Optional[Dict[str, 
     for txn_type, pattern in _PATTERNS:
         match = pattern.match(stripped)
         if match:
+            desc = match.group("desc")
             return {
                 "type": txn_type,
-                "description": match.group("desc"),
+                "description": desc,
                 "amount": _to_float(match.group("amount")),
                 "currency": _normalise_currency(match.group("currency")),
                 "card": "***" + match.group("card"),
-                "merchant": match.group("merchant"),
+                "merchant": match.groupdict().get("merchant") or _FIXED_MERCHANTS[desc],
                 "timestamp": received_at,
                 "balance": _to_float(match.group("balance")),
                 "raw_message": stripped,

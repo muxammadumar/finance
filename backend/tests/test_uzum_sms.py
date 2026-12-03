@@ -113,6 +113,93 @@ def test_transfer_sent_is_debit_with_destination_as_merchant():
     assert tx["balance"] == 75343.74
 
 
+# ---------------------------------------------------------------------------
+# Two-line format (current): title line, then "amount, card *NNNN, ..."
+# ---------------------------------------------------------------------------
+
+NEW_PURCHASE_BODY = "2\xa0500 UZS, card *4321, OOO EXAMPLE MERCHANT T. Available: 68\xa0743,74 UZS"
+
+
+@pytest.mark.parametrize("separator", ["\n", "\r\n", " "])
+def test_two_line_purchase_is_debit_with_merchant_and_balance(separator):
+    text = "Purchase" + separator + NEW_PURCHASE_BODY
+
+    tx = parse(text)
+
+    assert tx == {
+        "type": "debit",
+        "description": "Purchase",
+        "amount": 2500.00,
+        "currency": "UZS",
+        "card": "***4321",
+        "merchant": "OOO EXAMPLE MERCHANT T",
+        "timestamp": RECEIVED_AT,
+        "balance": 68743.74,
+        "raw_message": text.translate({0xA0: " "}),
+    }
+
+
+@pytest.mark.parametrize("space", [" ", "\xa0", " "])
+def test_two_line_purchase_accepts_every_thousands_separator(space):
+    tx = parse(
+        "Purchase\n1{0}250{0}000,50 UZS, card *4321, SHOP. Available: 2{0}000{0}000 UZS".format(space)
+    )
+
+    assert tx["amount"] == 1250000.50
+    assert tx["balance"] == 2000000.00
+
+
+def test_two_line_purchase_merchant_with_dots_and_commas_ends_at_last_available():
+    tx = parse(
+        "Purchase\n15 000,00 UZS, card *4321, EXAMPLE.COM, LLC. T. "
+        "Available: 53 743,74 UZS"
+    )
+
+    assert tx["merchant"] == "EXAMPLE.COM, LLC. T"
+    assert tx["amount"] == 15000.00
+    assert tx["balance"] == 53743.74
+
+
+def test_two_line_purchase_in_foreign_currency():
+    tx = parse("Purchase\n4,99 USD, card *4321, EXAMPLE STORE. Available: 9 000,00 UZS")
+
+    assert tx["currency"] == "USD"
+    assert tx["amount"] == 4.99
+    assert tx["balance"] == 9000.00
+
+
+def test_two_line_withdrawal_is_debit():
+    tx = parse("Withdrawal\n300 000 UZS, card *4321, ATM EXAMPLE BRANCH. Available: 40 000,00 UZS")
+
+    assert tx["type"] == "debit"
+    assert tx["description"] == "Withdrawal"
+    assert tx["amount"] == 300000.00
+    assert tx["merchant"] == "ATM EXAMPLE BRANCH"
+
+
+@pytest.mark.parametrize("separator", ["\n", "\r\n", " "])
+def test_cashback_credited_is_credit_from_uzum_bank(separator):
+    tx = parse("Cashback credited" + separator + "1\xa0700 UZS, card *4321. Available: 70\xa0443,74 UZS")
+
+    assert tx["type"] == "credit"
+    assert tx["description"] == "Cashback credited"
+    assert tx["amount"] == 1700.00
+    assert tx["currency"] == "UZS"
+    assert tx["card"] == "***4321"
+    assert tx["merchant"] == "Uzum Bank"
+    assert tx["balance"] == 70443.74
+
+
+def test_transfer_to_uzcard_with_space_separator():
+    tx = parse("Transfer sent 5 000 UZS, card *4321, P2P EXAMPLE TO UZCARD. Available: 75 343,74 UZS")
+
+    assert tx["type"] == "debit"
+    assert tx["description"] == "Transfer sent"
+    assert tx["amount"] == 5000.00
+    assert tx["merchant"] == "P2P EXAMPLE TO UZCARD"
+    assert tx["balance"] == 75343.74
+
+
 def test_non_breaking_space_thousands_separator():
     # Real Uzum SMS use U+00A0 between thousands groups.
     tx = parse("Card credited\n10\xa0000 UZS from IVANOV IVAN, card *1234. Available: 575\xa0343,74 UZS\n")
@@ -213,6 +300,10 @@ def test_surrounding_whitespace_is_ignored():
     "Card *1234 has been added to your profile. If this wasn't you, contact support",
     "PIN code for your card *1234 has been changed",
     "Pozhaluysta, proydite korotkiy opros: https://example.com/s=abc",
+    "Кэшбэк до 10% в любимых магазинах! Оформите карту Uzum Bank: https://example.com",
+    "Purchase\nОплачивайте покупки картой и получайте кэшбэк до 5 000 UZS",
+    "Cashback credited\nУзнайте больше о кэшбэке в приложении",
+    "Purchase failed\n2 500 UZS, card *4321, SHOP - please top up your balance",
     "",
     "   ",
 ])
