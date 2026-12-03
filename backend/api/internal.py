@@ -39,8 +39,10 @@ async def notify_transaction(tx: dict) -> bool:
     user always files this merchant the same way, *tx* is filed so and the
     bot offers a change; else the bot sends *tx* with category buttons.
 
+    Then any budget that this spending pushed past 80% or 100% is reported.
+
     Filing happens even without a bot. Returns False when the bot isn't
-    configured. Raises if Telegram fails.
+    configured. Raises if Telegram fails (budget alerts never raise).
     """
     other_leg = await link_transfer(tx["id"])
     category = None
@@ -54,6 +56,7 @@ async def notify_transaction(tx: dict) -> bool:
     # Import here to avoid circular imports at module level
     from backend.bot.notifications import (
         send_auto_categorized_notification,
+        send_budget_alerts_safely,
         send_transaction_notification,
         send_transfer_notification,
     )
@@ -64,6 +67,8 @@ async def notify_transaction(tx: dict) -> bool:
         await send_auto_categorized_notification(_bot, _chat_id, tx, category)
     else:
         await send_transaction_notification(_bot, _chat_id, tx)
+    # After the transaction's own message; logged, never fails the notification.
+    await send_budget_alerts_safely(_bot, _chat_id)
     return True
 
 

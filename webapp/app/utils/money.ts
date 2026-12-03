@@ -84,6 +84,12 @@ export function dayLabel(day: string, now: Date = new Date()): string {
   return `${d} ${MONTHS[m! - 1]}`
 }
 
+/** "14 January" from "2027-01-14", without Today or Yesterday. */
+export function dateLabel(day: string): string {
+  const [, m, d] = day.split('-').map(Number)
+  return `${d} ${MONTHS[m! - 1]}`
+}
+
 /** "Today, 12:00", "14 November, 19:40", "31 December 2025, 23:59". */
 export function formatWhen(timestamp: string, now: Date = new Date()): string {
   const day = timestamp.slice(0, 10)

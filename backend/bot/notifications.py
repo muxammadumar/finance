@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import calendar
 import logging
-from typing import Any, Dict
+from datetime import date, datetime
+from typing import Any, Dict, Optional, Tuple
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
-from backend.services import bot_messages
+from backend.services import bot_messages, budgets
 
 logger = logging.getLogger(__name__)
 
@@ -189,3 +191,55 @@ async def send_transfer_notification(
         timestamp=transaction.get("timestamp", ""),
     )
     await bot.send_message(chat_id=int(chat_id), text=text)
+
+
+# ---------------------------------------------------------------------------
+# Budget alerts (backend/services/budgets.py)
+# ---------------------------------------------------------------------------
+
+def _whole(amount: float) -> str:
+    return "{:,.0f}".format(amount)
+
+
+def _budget_alert_text(category: str, level: int, row: Dict[str, Any], today: date) -> str:
+    limit = "%s UZS budget" % _whole(row["limit"])
+    if level >= 100:
+        return "%s: over the %s (%s spent)." % (category, limit, _whole(row["spent"]))
+    days_left = calendar.monthrange(today.year, today.month)[1] - today.day
+    if days_left == 0:
+        left = "Last day of the month."
+    else:
+        left = "%d %s left in the month." % (days_left, "day" if days_left == 1 else "days")
+    return "%s: %d%% of the %s used (%s). %s" % (
+        category, int(row["used"] * 100), limit, _whole(row["spent"]), left,
+    )
+
+
+async def send_budget_alerts(bot, chat_id: str, today: Optional[date] = None) -> int:
+    """Warn about budgets of the current Tashkent month that reached 80% or 100%.
+
+    One message per category: when one payment crosses both levels only the
+    "over" message goes out (both are recorded). Returns the messages sent.
+    """
+    # ai_entry imports this module for its category lists.
+    from backend.services.ai_entry import TASHKENT
+
+    today = today or datetime.now(TASHKENT).date()
+    latest = {}  # type: Dict[str, Tuple[int, Dict[str, Any]]]
+    for category, level, row in await budgets.due_alerts(today.year, today.month, today):
+        if category not in latest or level > latest[category][0]:
+            latest[category] = (level, row)
+    for category, (level, row) in latest.items():
+        await bot.send_message(chat_id=int(chat_id), text=_budget_alert_text(category, level, row, today))
+    return len(latest)
+
+
+async def send_budget_alerts_safely(bot, chat_id) -> int:
+    """send_budget_alerts for callers whose own job must not fail because of it."""
+    if bot is None or not chat_id:
+        return 0
+    try:
+        return await send_budget_alerts(bot, chat_id)
+    except Exception:
+        logger.exception("Could not send budget alerts")
+        return 0

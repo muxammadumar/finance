@@ -104,6 +104,24 @@ _CREATE_TABLES = (
         transaction_id INTEGER NOT NULL REFERENCES transactions(id),
         PRIMARY KEY (chat_id, message_id)
     )""",
+    # Monthly spending limit per category, in UZS tiyin (backend/services/budgets.py).
+    """CREATE TABLE IF NOT EXISTS budgets (
+        category TEXT PRIMARY KEY,
+        amount INTEGER NOT NULL
+    )""",
+    # Budget alerts already sent, so each level goes out once a month.
+    """CREATE TABLE IF NOT EXISTS budget_alerts (
+        category TEXT NOT NULL,
+        month TEXT NOT NULL,
+        level INTEGER NOT NULL,
+        PRIMARY KEY (category, month, level)
+    )""",
+    # Small facts the bot keeps across restarts, e.g. the last weekly summary
+    # sent (backend/jobs.py).
+    """CREATE TABLE IF NOT EXISTS bot_state (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    )""",
 )
 
 

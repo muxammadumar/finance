@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   currentMonth,
+  dateLabel,
   dayLabel,
   formatCompact,
   formatMoney,
@@ -130,5 +131,12 @@ describe('parseAmount', () => {
 
   it.each(['', 'abc', '-5', '0'])('rejects %s', (input) => {
     expect(parseAmount(input)).toBeNull()
+  })
+})
+
+describe('dateLabel', () => {
+  it('names the day and month', () => {
+    expect(dateLabel('2027-01-14')).toBe('14 January')
+    expect(dateLabel('2026-12-03')).toBe('3 December')
   })
 })

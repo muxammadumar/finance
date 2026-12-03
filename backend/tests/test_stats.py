@@ -268,3 +268,53 @@ def test_stats_endpoint(client, db_path, monkeypatch):  # noqa: F811
 
 def test_stats_endpoint_needs_auth(client):  # noqa: F811
     assert client.get("/api/app/stats", headers={"Authorization": ""}).status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# Dollar spending, kept apart from the sum figures
+# ---------------------------------------------------------------------------
+
+def test_usd_spending_per_category(db_path):  # noqa: F811
+    _insert(db_path, "debit", 20 * UZS, timestamp="2026-12-02 10:00", category="Food & Cafes", currency="USD", card="Cash USD")
+    _insert(db_path, "debit", 1250, timestamp="2026-12-03 10:00", category="Taxi", currency="USD", card="Cash USD")
+    _insert(db_path, "debit", 5 * UZS, timestamp="2026-12-03 11:00", category="Taxi", currency="USD", card="Cash USD")
+    _insert(db_path, "debit", 900_000 * UZS, timestamp="2026-12-02 10:00", category="Food & Cafes")
+
+    result = run(stats.usd_spending(2026, 12))
+
+    assert result == {"total": 37.5, "rows": [
+        {"category": "Food & Cafes", "total": 20.0},
+        {"category": "Taxi", "total": 17.5},
+    ]}
+
+
+def test_usd_spending_counts_like_the_sum_figures(db_path):  # noqa: F811
+    tx = _insert(db_path, "debit", 30 * UZS, timestamp="2026-12-02 10:00", category="Food & Cafes", currency="USD")
+    exchange = _insert(db_path, "debit", 100 * UZS, timestamp="2026-12-02 10:00", currency="USD")
+    _insert(db_path, "debit", 50 * UZS, timestamp="2026-12-02 10:00", category="Lent money", currency="USD")
+    _insert(db_path, "debit", 40 * UZS, timestamp="2026-11-02 10:00", category="Taxi", currency="USD")
+    _insert(db_path, "credit", 500 * UZS, timestamp="2026-12-02 10:00", category="Salary", currency="USD")
+    conn = sqlite3.connect(db_path)
+    conn.execute("UPDATE transactions SET shared_amount = ? WHERE id = ?", (20 * UZS, tx))
+    conn.execute("UPDATE transactions SET kind = 'exchange' WHERE id = ?", (exchange,))
+    conn.commit()
+    conn.close()
+
+    assert run(stats.usd_spending(2026, 12)) == {"total": 10.0, "rows": [{"category": "Food & Cafes", "total": 10.0}]}
+
+
+def test_usd_spending_is_empty_without_dollars(db_path):  # noqa: F811
+    _insert(db_path, "debit", 900_000 * UZS, timestamp="2026-12-02 10:00", category="Food & Cafes")
+
+    assert run(stats.usd_spending(2026, 12)) == {"total": 0.0, "rows": []}
+
+
+def test_stats_endpoint_keeps_dollars_apart(client, db_path):  # noqa: F811
+    _insert(db_path, "debit", 20 * UZS, timestamp="2026-12-02 10:00", category="Taxi", currency="USD")
+    _insert(db_path, "debit", 100_000 * UZS, timestamp="2026-12-02 10:00", category="Taxi")
+
+    body = client.get("/api/app/stats?month=2026-12").json()
+
+    assert body["usd"] == {"total": 20.0, "rows": [{"category": "Taxi", "total": 20.0}]}
+    assert body["flows"][-1]["spending"] == 100_000.0
+    assert body["categories"]["rows"] == [{"category": "Taxi", "this": 100_000.0, "last": None}]

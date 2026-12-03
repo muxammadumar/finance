@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from backend.api.webapp_auth import require_owner
 from backend.bot.notifications import EXPENSE_CATEGORIES, INCOME_CATEGORIES
-from backend.services import debts, fx, reports, stats
+from backend.services import budgets, debts, fx, recurring, reports, stats
 from backend.services import transactions as svc
 from backend.services.accounts import get_accounts, is_card
 from backend.services.ai_entry import TASHKENT, TIMESTAMP_FORMAT, AIEntryError, build_entry
@@ -98,6 +98,9 @@ async def stats_view(month: Optional[str] = None):
         "daily": await stats.daily_series(year, month_num),
         "pace": stats.pace(spending, year, month_num, _now().date()),
         "net_worth": stats.net_worth(await reports.balances(get_accounts()), await fx.usd_rate()),
+        "budgets": await budgets.budget_status(year, month_num, _now().date()),
+        "regular": await recurring.regular_payments(year, month_num),
+        "usd": await stats.usd_spending(year, month_num),
     }
 
 
@@ -221,6 +224,28 @@ async def settle(person: str, body: SettleBody):
     except debts.DebtError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return await debts.person_history(person)
+
+
+# ---------------------------------------------------------------------------
+# Budgets
+# ---------------------------------------------------------------------------
+
+MAX_BUDGET = 1e12  # sum; far above any real monthly limit
+
+
+class BudgetBody(BaseModel):
+    amount: Optional[float] = Field(None, ge=0, le=MAX_BUDGET)
+
+
+@router.put("/budgets/{category:path}")
+async def put_budget(category: str, body: BudgetBody):
+    """Set a category's monthly limit (null or 0 removes it); any category name."""
+    name = category.strip()
+    if not name or len(name) > MAX_TEXT:
+        raise HTTPException(status_code=400, detail="Category must be 1 to %d characters" % MAX_TEXT)
+    await budgets.set_budget(name, body.amount)
+    now = _now()
+    return await budgets.budget_status(now.year, now.month, now.date())
 
 
 class BalanceBody(BaseModel):

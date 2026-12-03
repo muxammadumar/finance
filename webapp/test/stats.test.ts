@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { changeLabel, savedLabel } from '../app/utils/stats'
+import { changeLabel, regularLabel, savedLabel } from '../app/utils/stats'
 
 describe('changeLabel', () => {
   it('compares with last month in whole percent', () => {
@@ -30,5 +30,17 @@ describe('savedLabel', () => {
 
   it('has no rate without income', () => {
     expect(savedLabel(null)).toBe('no income yet')
+  })
+})
+
+describe('regularLabel', () => {
+  const row = { merchant: 'STREAMING SERVICE', category: 'Subscriptions', amount: 89_000, day: 14, months: 2 }
+
+  it('says when it was paid this month', () => {
+    expect(regularLabel({ ...row, next_date: '2027-01-14', paid_this_month: true }, '2026-12')).toBe('paid on 14 December')
+  })
+
+  it('says when the next one is due', () => {
+    expect(regularLabel({ ...row, next_date: '2026-12-14', paid_this_month: false }, '2026-12')).toBe('next around 14 December')
   })
 })

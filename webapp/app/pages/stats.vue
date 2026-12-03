@@ -1,10 +1,11 @@
 <script setup lang="ts">
-// Stats: looking back. Net worth now, this month's pace, six months of income
-// against spending, categories against last month, where the money went.
+// Stats: looking back. Net worth now, this month's pace and budgets, six months
+// of income against spending, categories against last month, dollars spent
+// (apart, never converted), where the money went, what repeats every month.
 // Sections fill in as months pass; nothing before the first data is shown as zero.
 const month = useState('month', () => currentMonth())
 const finance = useFinance()
-const { data: loaded, error, status } = useAsyncData('stats', () => finance.stats(month.value), { watch: [month] })
+const { data: loaded, error, status, refresh } = useAsyncData('stats', () => finance.stats(month.value), { watch: [month] })
 // Only the figures of the month in the title; while another loads, the skeleton shows.
 const stats = computed(() => (loaded.value?.month === month.value ? loaded.value : undefined))
 
@@ -51,6 +52,19 @@ const categories = computed(() => {
     lastWidth: ((r.last ?? 0) / max) * 100,
     change: changeLabel(r.this, r.last, comparedWith.value),
   }))
+})
+
+const budgets = computed(() => (stats.value?.budgets ?? []).map((b) => ({ ...b, bar: budgetBar(b) })))
+const budgetSheetOpen = ref(false)
+async function budgetsSaved() {
+  budgetSheetOpen.value = false
+  await refresh()
+}
+
+const usd = computed(() => {
+  const rows = stats.value?.usd.rows ?? []
+  const max = Math.max(1, ...rows.map((r) => r.total))
+  return rows.map((r) => ({ ...r, width: (r.total / max) * 100 }))
 })
 
 const merchants = computed(() => {
@@ -109,6 +123,31 @@ const merchants = computed(() => {
         </div>
       </AppSection>
 
+      <AppSection title="Budgets">
+        <template v-if="budgets.length" #action>
+          <button type="button" class="-my-3 -mr-2 min-h-11 min-w-11 px-2 text-right text-[14px] font-medium text-ink"
+                  aria-label="Edit budgets" @click="budgetSheetOpen = true">Edit</button>
+        </template>
+        <div v-if="budgets.length === 0" class="px-4 pt-3">
+          <p class="text-[14px] text-muted">A monthly limit per category, shown against what is spent.</p>
+          <button type="button" class="-ml-1 min-h-11 px-1 text-[15px] font-medium text-ink" @click="budgetSheetOpen = true">
+            Set a budget
+          </button>
+        </div>
+        <ul v-else>
+          <li v-for="b in budgets" :key="b.category" class="px-4 py-2.5">
+            <div class="flex items-baseline justify-between gap-3">
+              <span class="truncate text-[15px]">{{ b.category }}</span>
+              <span class="num shrink-0 text-[15px] font-semibold">{{ b.bar.amounts }}</span>
+            </div>
+            <div class="num text-[13px]" :class="b.bar.over ? 'text-tg-destructive' : 'text-muted'">{{ b.bar.note }}</div>
+            <div class="mt-1.5 h-[6px] rounded-full bg-fill" aria-hidden="true">
+              <div class="h-[6px] rounded-full" :class="b.bar.over ? 'bg-tg-destructive' : 'bg-ink'" :style="{ width: `${b.bar.width}%` }" />
+            </div>
+          </li>
+        </ul>
+      </AppSection>
+
       <AppSection title="Income and spending" :footer="stats.flows.length < 2 ? 'Months add up here as they pass, up to six.' : undefined">
         <div class="px-4 pb-3 pt-4">
           <FlowChart v-if="stats.flows.length" :flows="stats.flows" :month="month" />
@@ -136,6 +175,24 @@ const merchants = computed(() => {
         </NuxtLink>
       </AppSection>
 
+      <AppSection v-if="stats.usd.total > 0" title="In dollars" footer="Dollar spending is not included in the sum figures above.">
+        <div class="flex items-baseline justify-between gap-3 px-4 pt-3">
+          <span class="text-[13px] text-muted">{{ isCurrent ? 'Spent this month' : `Spent in ${monthName(month)}` }}</span>
+          <span class="num text-[20px] font-semibold">{{ formatCompact(stats.usd.total, 'USD') }}</span>
+        </div>
+        <ul class="pb-1">
+          <li v-for="r in usd" :key="r.category" class="px-4 py-2.5">
+            <div class="flex items-baseline justify-between gap-3">
+              <span class="truncate text-[15px]">{{ r.category }}</span>
+              <span class="num shrink-0 text-[15px] font-semibold">{{ formatCompact(r.total, 'USD') }}</span>
+            </div>
+            <div class="mt-1.5 h-[3px] rounded-full bg-fill" aria-hidden="true">
+              <div class="h-[3px] rounded-full bg-ink" :style="{ width: `${r.width}%` }" />
+            </div>
+          </li>
+        </ul>
+      </AppSection>
+
       <AppSection title="Top places">
         <p v-if="merchants.length === 0" class="px-4 py-4 text-[14px] text-muted">No spending this month.</p>
         <ol>
@@ -151,8 +208,25 @@ const merchants = computed(() => {
           </li>
         </ol>
       </AppSection>
+
+      <AppSection title="Regular payments"
+                  :footer="stats.regular.rows.length ? `About ${formatCompact(stats.regular.monthly_total, 'UZS')} a month together.` : undefined">
+        <p v-if="stats.regular.rows.length === 0" class="px-4 py-4 text-[14px] text-muted">Shows up when a payment repeats two months in a row.</p>
+        <ul>
+          <li v-for="r in stats.regular.rows" :key="r.merchant" class="flex items-baseline justify-between gap-3 px-4 py-2.5">
+            <div class="min-w-0">
+              <div class="truncate text-[15px]">{{ r.merchant }}</div>
+              <div class="text-[13px] text-muted">{{ regularLabel(r, month) }}</div>
+            </div>
+            <span class="num shrink-0 text-[15px] font-semibold">{{ formatCompact(r.amount, 'UZS') }}</span>
+          </li>
+        </ul>
+      </AppSection>
     </template>
 
     <div v-else-if="status === 'pending'" class="mx-4 h-[230px] rounded-[var(--radius-card)] bg-tg-section" role="status" aria-label="Loading" />
+
+    <BudgetSheet v-if="budgetSheetOpen && stats" :budgets="stats.budgets"
+                 @close="budgetSheetOpen = false" @saved="budgetsSaved" />
   </div>
 </template>

@@ -1,8 +1,10 @@
-"""Numbers behind the Mini App's Stats tab (UZS; dollars only in net worth).
+"""Numbers behind the Mini App's Stats tab (UZS; dollars apart, never converted).
 
 Counted like the monthly report: transfers, exchanges and adjustments are left
 out, loans and repayments too, and of a split payment only the user's share is
 spending. Months before the first transaction are never shown as zeros.
+Dollar spending gets its own small total: it is never added to sum figures,
+and the Central Bank rate is used only for net worth.
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ MIN_DAYS_TO_PROJECT = 7
 Month = Tuple[int, int]
 
 
-def _shift(year: int, month: int, delta: int) -> Month:
+def shift_month(year: int, month: int, delta: int) -> Month:
     index = year * 12 + month - 1 + delta
     return index // 12, index % 12 + 1
 
@@ -50,7 +52,7 @@ async def monthly_flows(year: int, month: int) -> List[Dict[str, Any]]:
         return []
     flows = []
     for back in range(FLOW_MONTHS - 1, -1, -1):
-        ym = _shift(year, month, -back)
+        ym = shift_month(year, month, -back)
         if ym < start:
             continue
         section = (await reports.month_report(*ym)).get(CURRENCY, {})
@@ -73,11 +75,11 @@ async def category_changes(year: int, month: int, until_day: Optional[int] = Non
     With *until_day* (a month still running) last month counts only its first
     that many days, so three days are not set against thirty.
     """
-    last_ym = _shift(year, month, -1)
+    last_ym = shift_month(year, month, -1)
     start = await first_month()
     has_last = start is not None and last_ym >= start
-    this = await _spending_by_category(year, month, None)
-    last = await _spending_by_category(*last_ym, until_day) if has_last else {}
+    this = await spending_by_category(year, month)
+    last = await spending_by_category(*last_ym, until_day=until_day) if has_last else {}
     names = list(this) + [name for name in last if name not in this]
     rows = [
         {"category": name, "this": this.get(name, 0.0), "last": last.get(name, 0.0) if has_last else None}
@@ -86,8 +88,10 @@ async def category_changes(year: int, month: int, until_day: Optional[int] = Non
     return {"has_last": has_last, "compared_days": until_day if has_last else None, "rows": rows}
 
 
-async def _spending_by_category(year: int, month: int, until_day: Optional[int]) -> Dict[str, float]:
-    """{category: spending} in UZS, largest first, counted like the monthly report."""
+async def spending_by_category(
+    year: int, month: int, until_day: Optional[int] = None, currency: str = CURRENCY,
+) -> Dict[str, float]:
+    """{category: spending} in *currency*, largest first, counted like the monthly report."""
     debt_categories = tuple(DEBT_CATEGORIES.values())
     last_day = min(until_day or 31, calendar.monthrange(year, month)[1])
     async with get_db() as db:
@@ -97,7 +101,7 @@ async def _spending_by_category(year: int, month: int, until_day: Optional[int])
             "AND " + COUNTED_ONLY + " AND COALESCE(category, '') NOT IN (?, ?, ?, ?) "
             "GROUP BY 1 HAVING total > 0 ORDER BY total DESC, category",
             (
-                reports.UNCATEGORIZED, CURRENCY,
+                reports.UNCATEGORIZED, currency,
                 "%04d-%02d-01" % (year, month), "%04d-%02d-%02d 99" % (year, month, last_day),
                 *debt_categories,
             ),
@@ -106,9 +110,18 @@ async def _spending_by_category(year: int, month: int, until_day: Optional[int])
     return {row["category"]: from_tiyin(row["total"]) for row in rows}
 
 
+async def usd_spending(year: int, month: int) -> Dict[str, Any]:
+    """Dollar spending per category, a total of its own beside the sum figures."""
+    by_category = await spending_by_category(year, month, currency="USD")
+    return {
+        "total": round(sum(by_category.values()), 2),
+        "rows": [{"category": name, "total": total} for name, total in by_category.items()],
+    }
+
+
 async def daily_series(year: int, month: int) -> Dict[str, Any]:
     """Spending per day this month, and last month's for comparison (None before the data)."""
-    last_ym = _shift(year, month, -1)
+    last_ym = shift_month(year, month, -1)
     start = await first_month()
     has_last = start is not None and last_ym >= start
     return {

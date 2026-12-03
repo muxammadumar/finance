@@ -178,7 +178,8 @@ def _notify_backend(db_path: str, msg_id: int, chat_id: int) -> None:
         )
         urlopen(req, timeout=5)
         logger.info("[notify] Backend notified about transaction #%d", tx_id)
-    except (URLError, OSError):
-        logger.debug("[notify] Backend not reachable, skipping notification")
+    except (URLError, OSError) as exc:
+        # Also an HTTP error, e.g. 502 when Telegram is down.
+        logger.warning("[notify] Could not notify the backend (%s); it will retry the notification itself", exc)
     except Exception:
-        logger.debug("[notify] Failed to notify backend, skipping")
+        logger.warning("[notify] Failed to notify the backend; it will retry the notification itself")

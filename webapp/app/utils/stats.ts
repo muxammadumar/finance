@@ -1,5 +1,6 @@
 // Wording for the Stats tab. Pure functions, auto-imported by Nuxt.
-import { formatCompact } from './money'
+import type { RegularPayment } from '~/types/finance'
+import { dateLabel, formatCompact } from './money'
 
 /** "+12% vs last month"; empty when there is no last month to compare with. */
 export function changeLabel(current: number, last: number | null, against = 'last month'): string {
@@ -16,4 +17,10 @@ export function savedLabel(rate: number | null): string {
   if (rate === null) return 'no income yet'
   const percent = Math.round(Math.abs(rate) * 100)
   return rate < 0 ? `overspent by ${percent}%` : `saved ${percent}%`
+}
+
+/** "paid on 14 December" for this month's payment, else "next around 14 January". */
+export function regularLabel(row: RegularPayment, month: string): string {
+  if (row.paid_this_month) return `paid on ${dateLabel(`${month}-${String(row.day).padStart(2, '0')}`)}`
+  return `next around ${dateLabel(row.next_date)}`
 }

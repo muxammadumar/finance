@@ -127,7 +127,7 @@ export interface NewIou {
   note?: string | null
 }
 
-// --- Stats tab (UZS; dollars only in net worth) -----------------------------
+// --- Stats tab (UZS; dollars apart, never converted except in net worth) ----
 
 export interface MonthFlow {
   month: string
@@ -151,6 +151,31 @@ export interface MerchantTotal {
   count: number
 }
 
+/** A monthly limit against this month's spending (backend/services/budgets.py). */
+export interface BudgetStatus {
+  category: string
+  limit: number
+  spent: number
+  /** Below zero when over. */
+  left: number
+  /** spent / limit; above 1 when over. */
+  used: number
+  /** The month at this pace; current month from day 7 only, else null. */
+  projected: number | null
+}
+
+/** A payment seen once a month for two or more months in a row (backend/services/recurring.py). */
+export interface RegularPayment {
+  merchant: string
+  category: string | null
+  amount: number
+  day: number
+  /** YYYY-MM-DD, a month after the latest payment. */
+  next_date: string
+  paid_this_month: boolean
+  months: number
+}
+
 export interface Stats {
   month: string
   flows: MonthFlow[]
@@ -169,4 +194,8 @@ export interface Stats {
     /** null when there are dollars but no rate to convert them. */
     total: number | null
   }
+  budgets: BudgetStatus[]
+  regular: { rows: RegularPayment[], monthly_total: number }
+  /** Dollar spending, never added to the sum figures. */
+  usd: { total: number, rows: { category: string, total: number }[] }
 }

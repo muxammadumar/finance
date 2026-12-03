@@ -6,7 +6,7 @@ carry initData signed with that token. The backend's auth code is untouched:
 it checks the signature exactly as in production, against a token that exists
 only in this process. Nothing here ships a bypass.
 
-    # synthetic data: six months, fake cards, fake people
+    # synthetic data: six months, fake cards, fake people, budgets
     python -m tools.testmode --seed
 
     # a copy of a server backup
@@ -200,6 +200,16 @@ SEED_SPENDING = (
     ("Shopping", ("Mall Store", "Online Shop"), 100_000, 900_000, 0.08),
     ("Bills & Utilities", ("Power Co", "Mobile Op"), 80_000, 300_000, 0.05),
 )
+# Paid once a month on the same day, so the Stats tab finds regular payments:
+# (merchant, category, amount in UZS, day of month)
+SEED_REGULAR = (
+    ("STREAMING SERVICE", "Subscriptions", 89_000, 14),
+    ("INTERNET PROVIDER", "Mobile & Internet", 150_000, 3),
+)
+# Monthly limits in UZS; Taxi's is tight so one bar shows "over" early on.
+SEED_BUDGETS = (("Food & Cafes", 2_500_000), ("Groceries", 1_500_000), ("Taxi", 60_000))
+# Cash dollars spent this month: (category, merchant, amount in USD, day)
+SEED_USD_SPENDING = (("Food & Cafes", "Dinner", 25, 1), ("Shopping", "Market stall", 60, 2))
 SEED_CARD_BALANCES = (3_400_000, 760_000)
 SEED_CASH_USD = 800
 SEED_DEBTS = (("Friend A", 250_000, "lunch"), ("Friend B", -40_000, "taxi"))
@@ -217,6 +227,9 @@ def seed_rows(today: datetime, rng: random.Random) -> List[Tuple]:
     while day.date() <= today.date():
         if day.day == SEED_SALARY_DAY:
             rows.append(_row("credit", SEED_SALARY, SEED_CARDS[0], "Employer", day, "Salary"))
+        for merchant, category, amount, pay_day in SEED_REGULAR:
+            if day.day == pay_day:
+                rows.append(_row("debit", amount, SEED_CARDS[0], merchant, day, category))
         for category, merchants, low, high, chance in SEED_SPENDING:
             if rng.random() < chance:
                 amount = rng.randrange(low, high, 1_000)
@@ -258,6 +271,18 @@ def seed_database(work_db: Path = WORK_DB, today: Optional[datetime] = None, see
             "raw_message, kind, category) VALUES ('credit', 'Seed', ?, 'USD', 'Cash USD', 'Balance set', ?, "
             "'seed', 'adjustment', 'Balance adjustment')",
             (SEED_CASH_USD * 100, stamp),
+        )
+        conn.executemany(
+            "INSERT INTO transactions (type, description, amount, currency, card, merchant, timestamp, "
+            "raw_message, category) VALUES ('debit', 'Seed', ?, 'USD', 'Cash USD', ?, ?, 'seed', ?)",
+            [
+                (amount * 100, merchant, now.replace(day=day, hour=12, minute=0).strftime(TIMESTAMP_FORMAT), category)
+                for category, merchant, amount, day in SEED_USD_SPENDING if day <= now.day
+            ],
+        )
+        conn.executemany(
+            "INSERT INTO budgets (category, amount) VALUES (?, ?)",
+            [(category, amount * 100) for category, amount in SEED_BUDGETS],
         )
         conn.executemany(
             "INSERT INTO debt_entries (person, amount, currency, note, timestamp) VALUES (?, ?, 'UZS', ?, ?)",

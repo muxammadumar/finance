@@ -28,7 +28,7 @@ from backend.api.internal import set_bot  # noqa: E402
 from backend.db.session import run_migrations  # noqa: E402
 from backend.services.transfers import link_all_transfers  # noqa: E402
 from backend.bot.handlers import BOT_COMMANDS  # noqa: E402
-from backend import webapp_static  # noqa: E402
+from backend import jobs, webapp_static  # noqa: E402
 
 logging.basicConfig(
     level=logging.INFO,
@@ -110,6 +110,7 @@ async def _run() -> None:
         logger.info("Linked %d transfer pair(s) at startup", linked)
 
     bot_app = _build_bot_app()
+    background = []  # Sunday summary and missed-notification retries
 
     # Initialise the bot application (opens HTTP session etc.)
     if bot_app is not None:
@@ -119,6 +120,7 @@ async def _run() -> None:
         await bot_app.bot.set_my_commands(BOT_COMMANDS)
         await _set_menu_button(bot_app.bot)
         logger.info("Telegram bot started (polling)")
+        background = jobs.start(bot_app.bot, config.TELEGRAM_CHAT_ID)
 
     # Start uvicorn as an async server
     uvi_config = uvicorn.Config(
@@ -144,6 +146,7 @@ async def _run() -> None:
     try:
         await server.serve()
     finally:
+        await jobs.stop(background)
         if bot_app is not None:
             logger.info("Shutting down Telegram bot...")
             await bot_app.updater.stop()

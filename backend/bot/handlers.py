@@ -6,7 +6,7 @@ import logging
 import os
 import secrets
 import tempfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Dict, Optional, Tuple
 
 from telegram import BotCommand, Update, InlineKeyboardButton, InlineKeyboardMarkup
@@ -23,10 +23,11 @@ from backend.services import transactions as svc
 from backend.bot.notifications import (
     FILED_AS_MARKER,
     build_keyboard,
+    send_budget_alerts_safely,
     send_transaction_notification,
 )
-from backend.bot.report_text import format_balances, format_debts, format_month
-from backend.services import reports
+from backend.bot.report_text import format_balances, format_debts, format_month, format_week
+from backend.services import reports, weekly
 from backend.services.accounts import get_accounts
 from backend.services import bot_messages, debts
 from backend.services.ai_entry import (
@@ -64,6 +65,7 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Commands:\n"
         "/month - income and spending this month (/month 2026-11 for another)\n"
         "/balance - balances of cards and cash\n"
+        "/week - this week so far (/week last for the previous one)\n"
         "/debts - money owed to you and by you\n"
         "/uncategorized - show transactions needing a category\n\n"
         "Bank transactions arrive here by themselves with category "
@@ -148,6 +150,7 @@ async def category_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         text=query.message.text.rsplit("\nSelect category:", 1)[0]
         + "\n\nCategorized as: %s" % category
     )
+    await send_budget_alerts_safely(getattr(context, "bot", None), update.effective_chat.id)
 
 
 async def change_category_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -205,6 +208,7 @@ async def text_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "Transaction #%d categorized as: %s" % (tx_id, category)
     )
+    await send_budget_alerts_safely(getattr(context, "bot", None), chat_id)
 
 
 # ---------------------------------------------------------------------------
@@ -388,10 +392,28 @@ async def debts_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(format_debts(await debts.person_balances()))
 
 
+def _today():
+    return datetime.now(TASHKENT).date()
+
+
+async def week_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """This week so far (Monday to today), or /week last for the previous whole week."""
+    today = _today()
+    monday, _ = weekly.week_bounds(today)
+    days = today.weekday() + 1
+    if context.args:
+        if context.args[0].lower() != "last":
+            await update.message.reply_text("Usage: /week or /week last")
+            return
+        monday, days = monday - timedelta(days=weekly.DAYS_IN_WEEK), weekly.DAYS_IN_WEEK
+    await update.message.reply_text(format_week(await weekly.week_report(monday, days)))
+
+
 # Shown in Telegram's command menu (set at startup in backend/main.py).
 BOT_COMMANDS = [
     BotCommand("month", "Income and spending this month (or /month 2026-11)"),
     BotCommand("balance", "Balances of cards and cash"),
+    BotCommand("week", "This week's spending (or /week last)"),
     BotCommand("debts", "Money owed to you and by you"),
     BotCommand("uncategorized", "Transactions still needing a category"),
     BotCommand("start", "How to use the bot"),
@@ -418,6 +440,7 @@ def register_handlers(application):
     application.add_handler(CommandHandler("month", month_command, filters=owner))
     application.add_handler(CommandHandler("balance", balance_command, filters=owner))
     application.add_handler(CommandHandler("debts", debts_command, filters=owner))
+    application.add_handler(CommandHandler("week", week_command, filters=owner))
     # Callback queries can't take a message filter; _owner_query checks the
     # chat for both callbacks.
     application.add_handler(CallbackQueryHandler(_owner_query(ai_entry_callback), pattern=r"^ai:"))

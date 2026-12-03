@@ -21,6 +21,14 @@ It is self-hosted: one small server, one SQLite file, no third-party finance ser
   shares become money they owe you. Loans and repayments keep a balance per person.
 - **Recognises transfers.** Money moved between your own cards is linked as one
   transfer and is not counted as spending or income.
+- **Watches budgets.** Set a monthly limit per category in the Mini App. The bot
+  warns once at 80% of a limit and once when it is passed. A split payment uses only
+  your own share of the budget.
+- **Sends a weekly summary.** Every Sunday at 20:00 Tashkent time the bot sends the
+  week: spending against the week before, top categories, the largest payment and
+  income. `/week` shows the same at any time, `/week last` the previous week.
+- **Does not lose a message.** If the backend or Telegram was down when a card
+  transaction arrived, its message is sent again within about five minutes.
 - **Shows it all in a Mini App** with five tabs: Home (this month and balances),
   History (search and filters), Stats (charts), Debts, and Add.
 
@@ -28,6 +36,11 @@ The Stats tab has four charts: spending through the month against last month,
 income against spending for up to six months, each category against last month, and
 net worth split into cards, cash and dollars. Dollars are converted at the Central
 Bank of Uzbekistan daily rate.
+
+Stats also shows the budgets, regular payments (the same merchant paid once a month
+for about the same amount, two months in a row or more), and a separate "In dollars"
+section for cash spent in dollars. Dollar spending is never converted or added to the
+sum figures.
 
 ## How it fits together
 
@@ -44,7 +57,8 @@ phone SMS ──> POST /api/ingest/sms ─────┘                  │
 |---|---|
 | `scraper/` | Reads card alerts from a Telegram chat with your own account and stores them |
 | `backend/` | FastAPI app and the Telegram bot, run together as one process |
-| `backend/services/` | The logic: transactions, debts, transfers, stats, AI entry, speech, exchange rate |
+| `backend/services/` | The logic: transactions, debts, transfers, stats, budgets, regular payments, weekly summary, AI entry, speech, exchange rate |
+| `backend/jobs.py` | Background tasks: the Sunday summary and re-sending missed messages |
 | `webapp/` | The Mini App: Nuxt 4, Vue 3, Tailwind 4, built to static files |
 | `tools/testmode.py` | Runs the Mini App locally against a copy of the database |
 | `deploy/` | systemd units, Caddy site, deploy and backup scripts |

@@ -2,6 +2,7 @@
 // Every request carries Telegram's signed initData as proof of who is asking.
 import type {
   Balance,
+  BudgetStatus,
   Currency,
   DebtType,
   Meta,
@@ -50,6 +51,9 @@ export function useFinance() {
       client<PersonHistory>(`/debts/${encodeURIComponent(person)}/settle`, { method: 'POST', body: { currency } }),
     setBalance: (account: string, amount: number) =>
       client<{ balances: Balance[] }>(`/balances/${encodeURIComponent(account)}`, { method: 'POST', body: { amount } }),
+    /** amount in sum; null removes the budget. Returns every budget for the current month. */
+    setBudget: (category: string, amount: number | null) =>
+      client<BudgetStatus[]>(`/budgets/${encodeURIComponent(category)}`, { method: 'PUT', body: { amount } }),
     addEntry: (entry: NewEntry) =>
       client<{ transactions: Transaction[] }>('/entries', { method: 'POST', body: entry }),
   }

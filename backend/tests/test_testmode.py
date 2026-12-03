@@ -144,3 +144,23 @@ def test_seed_database_builds_a_full_schema(tmp_path):
         conn.close()
     assert {"category", "kind", "shared_amount"} <= columns
     assert debts == 2
+
+
+def test_seed_has_monthly_regular_payments():
+    rows = testmode.seed_rows(datetime(2026, 12, 20), random.Random(1))
+
+    for merchant, _category, amount, day in testmode.SEED_REGULAR:
+        paid = [row for row in rows if row[5] == merchant]
+        assert [row[6][:10] for row in paid][-2:] == ["2026-11-%02d" % day, "2026-12-%02d" % day]
+        assert {row[2] for row in paid} == {amount * 100}
+
+
+def test_seed_database_has_budgets(tmp_path):
+    work = testmode.seed_database(tmp_path / "seed.db", today=datetime(2026, 12, 3))
+
+    conn = sqlite3.connect(str(work))
+    try:
+        budgets = dict(conn.execute("SELECT category, amount FROM budgets").fetchall())
+    finally:
+        conn.close()
+    assert set(budgets) == {category for category, _ in testmode.SEED_BUDGETS}
