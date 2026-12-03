@@ -1,75 +1,16 @@
-# Nuxt Minimal Starter
+# Mini App
 
-Look at the [Nuxt documentation](https://nuxt.com/docs/getting-started/introduction) to learn more.
-
-## Setup
-
-Make sure to install dependencies:
+The Telegram Mini App of the finance tracker: Nuxt 4 (SPA), Vue 3, Tailwind 4.
+See the [main README](../README.md) for how it fits in and how to run it with data.
 
 ```bash
-# npm
-npm install
-
-# pnpm
-pnpm install
-
-# yarn
-yarn install
-
-# bun
-bun install
+npm ci
+npm test              # unit tests (Vitest)
+npm run typecheck
+npx nuxi generate     # static build in .output/public, served by the backend under /app/
 ```
 
-## Development Server
-
-Start the development server on `http://localhost:3000`:
-
-```bash
-# npm
-npm run dev
-
-# pnpm
-pnpm dev
-
-# yarn
-yarn dev
-
-# bun
-bun run dev
-```
-
-## Production
-
-Build the application for production:
-
-```bash
-# npm
-npm run build
-
-# pnpm
-pnpm build
-
-# yarn
-yarn build
-
-# bun
-bun run build
-```
-
-Locally preview production build:
-
-```bash
-# npm
-npm run preview
-
-# pnpm
-pnpm preview
-
-# yarn
-yarn preview
-
-# bun
-bun run preview
-```
-
-Check out the [deployment documentation](https://nuxt.com/docs/getting-started/deployment) for more information.
+- `app/pages/`: Home, History, Stats, Debts, Add
+- `app/components/`: rows, sheets and the charts (DailyStrip, PaceChart, FlowChart)
+- `app/composables/useFinance.ts`: every call to `/api/app/*`
+- `app/utils/`: money formatting, chart maths, request ordering
