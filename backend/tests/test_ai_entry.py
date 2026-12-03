@@ -194,7 +194,7 @@ def test_parse_text_sends_schema_and_returns_entry():
 
 
 def test_parse_text_http_error_raises_entry_error():
-    with pytest.raises(AIEntryError):
+    with pytest.raises(AIEntryError, match="^Could not read that right now. Try again in a minute$"):
         asyncio.run(parse_text("x", ACCOUNTS, NOW, api_key="k", model="m",
                                client=_client(lambda r: httpx.Response(401, json={"error": {}}))))
 
@@ -202,7 +202,7 @@ def test_parse_text_http_error_raises_entry_error():
 def test_parse_text_invalid_json_raises_entry_error():
     reply = {"choices": [{"message": {"content": "not json"}}]}
 
-    with pytest.raises(AIEntryError):
+    with pytest.raises(AIEntryError, match="^I did not understand. Try: spent 20k on taxi$"):
         asyncio.run(parse_text("x", ACCOUNTS, NOW, api_key="k", model="m",
                                client=_client(lambda r: httpx.Response(200, json=reply))))
 
@@ -228,5 +228,28 @@ def test_parse_text_empty_content_twice_asks_to_try_again():
 
 
 def test_parse_text_without_api_key_raises_entry_error():
-    with pytest.raises(AIEntryError):
+    with pytest.raises(AIEntryError, match="^Typed entries are switched off on the server$"):
         asyncio.run(parse_text("x", ACCOUNTS, NOW, api_key="", model="m"))
+
+
+# ---------------------------------------------------------------------------
+# Error sentences shown to the user: short, plain, no jargon
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("overrides, message", [
+    ({"kind": "unknown"}, "That is not about money. Try: spent 20k on taxi"),
+    ({"kind": "bogus"}, "I did not understand. Try: spent 20k on taxi"),
+    ({"amount": 0}, "The amount must be more than zero"),
+    ({"account": "Wallet"}, "I do not know the account Wallet"),
+    ({"kind": "transfer", "to_account": None}, "Say which other account the money went to"),
+    ({"kind": "exchange", "to_account": "Cash UZS"}, "Say how much you got and in which currency"),
+    ({"kind": "exchange", "to_account": "Cash UZS", "to_amount": 5, "to_currency": "USD"},
+     "An exchange needs two different currencies"),
+    ({"timestamp": "yesterday"}, "I could not read the date yesterday"),
+    ({"timestamp": "2027-01-01 10:00"}, "The date 2027-01-01 10:00 is in the future"),
+])
+def test_error_sentences(overrides, message):
+    with pytest.raises(AIEntryError) as caught:
+        build_entry(_data(**overrides), ACCOUNTS, NOW)
+
+    assert str(caught.value) == message

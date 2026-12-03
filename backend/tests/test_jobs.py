@@ -96,7 +96,8 @@ def test_summary_is_sent_once(db_path):
     assert (first, second) == (WEEK, None)
     (message,) = bot.sent
     assert message["chat_id"] == 1
-    assert message["text"].startswith("\U0001f4c5 Week of 30 Nov – 6 Dec 2026")
+    assert message["text"].startswith("<b>30 Nov – 6 Dec</b>\n")
+    assert message["parse_mode"] == "HTML"
 
 
 def test_sent_week_survives_a_restart(db_path):
@@ -226,7 +227,8 @@ def test_retry_sends_once(db_path, bot):
     assert asyncio.run(jobs.retry_missed(NOW)) == 1
     assert asyncio.run(jobs.retry_missed(NOW)) == 0
     (message,) = bot.sent
-    assert message["text"].endswith("Select category:")
+    assert message["parse_mode"] == "HTML"
+    assert message["reply_markup"].inline_keyboard
 
 
 def test_retry_stops_at_the_first_telegram_failure(db_path, bot):

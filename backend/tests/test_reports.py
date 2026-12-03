@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
+from datetime import date
 
 import pytest
 
 from backend.bot.report_text import format_balances, format_debts, format_month
 from backend.db.session import run_migrations
 from backend.services import reports
+from backend.tests.html_check import assert_safe_html
 from scraper import db as scraper_db
 
 ACCOUNTS = {"***1111": "Uzcard", "Cash UZS": "Cash sum", "Cash USD": "Cash dollars"}
@@ -119,41 +121,89 @@ def test_account_without_data_has_no_balance(db_path):
 # message text
 # ---------------------------------------------------------------------------
 
-def test_format_month_lists_categories_and_totals():
+def test_format_month():
     text = format_month(2026, 12, {"UZS": {
-        "income": [("Salary", 14100000.8)], "expense": [("Food & Cafes", 737440.0)],
-        "income_total": 14100000.8, "expense_total": 737440.0}})
+        "income": [("Salary", 10000000.0), ("Freelance", 200000.5)],
+        "expense": [("Groceries", 1500000.0), ("Taxi", 600000.0)],
+        "income_total": 10200000.5, "expense_total": 2100000.0}})
 
-    assert "December 2026" in text
-    assert "Salary" in text and "14,100,000.80" in text
-    assert "Food & Cafes" in text and "737,440.00" in text
-    assert "13,362,560.80" in text  # net
+    assert text == (
+        "<b>December 2026</b>\n"
+        "\n"
+        "Spent <b>2,100,000 UZS</b> · income 10,200,000.50 · left 8,100,000.50\n"
+        "<blockquote expandable>Groceries 1,500,000\n"
+        "Taxi 600,000\n"
+        "Income: Salary 10,000,000 · Freelance 200,000.50</blockquote>"
+    )
+    assert_safe_html(text)
+
+
+def test_format_month_over_and_currencies_kept_apart():
+    text = format_month(2026, 12, {
+        "UZS": {"income": [("Salary", 100.0)], "expense": [("Taxi", 300.0)],
+                "income_total": 100.0, "expense_total": 300.0},
+        "USD": {"income": [], "expense": [("Food & Cafes", 20.0)],
+                "income_total": 0.0, "expense_total": 20.0},
+    })
+
+    assert text == (
+        "<b>December 2026</b>\n"
+        "\n"
+        "Spent <b>300 UZS</b> · income 100 · over by 200\n"
+        "<blockquote expandable>Taxi 300\nIncome: Salary 100</blockquote>\n"
+        "\n"
+        "Spent <b>$20</b>\n"
+        "<blockquote expandable>Food &amp; Cafes 20</blockquote>"
+    )
+    assert_safe_html(text)
+
+
+def test_format_month_escapes_categories_and_skips_empty_quotes():
+    text = format_month(2026, 12, {"UZS": {
+        "income": [("A&B <x>", 5.0)], "expense": [],
+        "income_total": 5.0, "expense_total": 0.0}})
+
+    assert_safe_html(text)
+    assert "<blockquote expandable>Income: A&amp;B &lt;x&gt; 5</blockquote>" in text
 
 
 def test_format_month_empty():
-    assert "No transactions" in format_month(2026, 1, {})
+    assert format_month(2026, 1, {}) == "<b>January 2026</b>: nothing yet"
 
 
-def test_format_balances_and_debts():
-    balances_text = format_balances([
-        {"account": "***1111", "label": "Uzcard", "currency": "UZS", "amount": 36126.67, "as_of": "2026-12-02 20:15"},
-        {"account": "Cash USD", "label": "Cash dollars", "currency": "USD", "amount": 780.0, "as_of": None},
-        {"account": "***2222", "label": "Visa", "currency": "UZS", "amount": None, "as_of": None},
-    ])
-    assert "36,126.67 UZS" in balances_text and "780.00 USD" in balances_text
-    assert "no data" in balances_text
+BALANCE_ROWS = [
+    {"account": "***1111", "label": "Uzcard", "currency": "UZS", "amount": 2000000.0, "as_of": "2026-12-02 20:15"},
+    {"account": "Cash UZS", "label": "Cash in sum", "currency": "UZS", "amount": 150000.0, "as_of": None},
+    {"account": "Cash USD", "label": "Cash in dollars", "currency": "USD", "amount": 800.0, "as_of": None},
+    {"account": "***2222", "label": "Visa", "currency": "UZS", "amount": None, "as_of": None},
+    {"account": "Cash EUR", "label": "Cash EUR", "currency": "EUR", "amount": 36126.67, "as_of": None},
+]
 
 
-def test_format_debts_per_person_without_minus_signs():
+def test_format_balances():
+    assert format_balances(BALANCE_ROWS, date(2026, 12, 3)) == (
+        "Uzcard ***1111 · 2,000,000 UZS · as of 2 Dec\n"
+        "Cash in sum · 150,000 UZS\n"
+        "Cash in dollars · $800\n"
+        "Visa ***2222 · no data yet\n"
+        "Cash EUR · 36,126.67 EUR"
+    )
+
+
+def test_format_debts():
     text = format_debts([
-        {"person": "Javohir", "currency": "UZS", "amount": 100000.0},
-        {"person": "Temur", "currency": "UZS", "amount": -50000.0},
+        {"person": "Ali", "currency": "UZS", "amount": 200000.0},
+        {"person": "Temur", "currency": "UZS", "amount": 100000.0},
+        {"person": "Javohir", "currency": "USD", "amount": -50.0},
     ])
 
-    assert "Owe you:" in text and "Javohir: 100,000.00 UZS" in text
-    assert "You owe:" in text and "Temur: 50,000.00 UZS" in text
-    assert "-" not in text
+    assert text == "They owe you: Ali 200,000 UZS · Temur 100,000 UZS\nYou owe: Javohir $50"
+
+
+def test_format_debts_one_side_only():
+    assert format_debts([{"person": "Temur", "currency": "UZS", "amount": -50000.0}]) == (
+        "You owe: Temur 50,000 UZS")
 
 
 def test_format_debts_empty():
-    assert "Nobody owes" in format_debts([])
+    assert format_debts([]) == "Nobody owes anything"

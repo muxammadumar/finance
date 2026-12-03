@@ -43,7 +43,7 @@ def test_segments_are_joined_and_trimmed(fake_model):
 def test_silence_raises(fake_model):
     fake_model(["  ", ""])
 
-    with pytest.raises(SpeechError):
+    with pytest.raises(SpeechError, match="^I heard nothing in that voice message$"):
         asyncio.run(transcribe("/tmp/v.ogg"))
 
 
@@ -53,7 +53,7 @@ def test_model_failure_raises_speech_error(monkeypatch):
 
     monkeypatch.setattr(speech, "_get_model", broken)
 
-    with pytest.raises(SpeechError):
+    with pytest.raises(SpeechError, match="^Could not process that voice message. Try again or type it$"):
         asyncio.run(transcribe("/tmp/v.ogg"))
 
 

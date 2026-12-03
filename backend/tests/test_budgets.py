@@ -223,7 +223,7 @@ def test_bot_sends_one_message_per_alert(db_path):  # noqa: F811
     assert sent == 1
     assert bot.sent == [{
         "chat_id": 1,
-        "text": "Food & Cafes: 82% of the 2,000,000 UZS budget used (1,640,000). 12 days left in the month.",
+        "text": "Food & Cafes budget: 82% used, 360,000 UZS left, 12 days to go",
     }]
     assert run(send_budget_alerts(bot, "1", today=date(2026, 12, 19))) == 0
 
@@ -237,7 +237,7 @@ def test_bot_says_over_the_budget(db_path):  # noqa: F811
 
     run(send_budget_alerts(bot, "1", today=date(2026, 12, 20)))
 
-    assert bot.sent[-1]["text"] == "Food & Cafes: over the 2,000,000 UZS budget (2,100,000 spent)."
+    assert bot.sent[-1]["text"] == "Food & Cafes budget passed by 100,000 UZS"
 
 
 def test_bot_sends_only_the_higher_level_when_both_are_due(db_path):  # noqa: F811
@@ -246,7 +246,7 @@ def test_bot_sends_only_the_higher_level_when_both_are_due(db_path):  # noqa: F8
     _spend(db_path, 120_000, category="Taxi")
 
     assert run(send_budget_alerts(bot, "1", today=date(2026, 12, 3))) == 1
-    assert bot.sent[0]["text"] == "Taxi: over the 100,000 UZS budget (120,000 spent)."
+    assert bot.sent[0]["text"] == "Taxi budget passed by 20,000 UZS"
     assert run(send_budget_alerts(bot, "1", today=date(2026, 12, 3))) == 0
 
 
@@ -265,7 +265,22 @@ def test_last_day_wording(db_path):  # noqa: F811
 
     run(send_budget_alerts(bot, "1", today=date(2026, 12, 31)))
 
-    assert bot.sent[0]["text"] == "Taxi: 85% of the 100,000 UZS budget used (85,000). Last day of the month."
+    assert bot.sent[0]["text"] == "Taxi budget: 85% used, 15,000 UZS left, last day of the month"
+
+
+def test_one_day_to_go_and_exactly_used_up(db_path):  # noqa: F811
+    bot = FakeBot()
+    run(budgets.set_budget("Taxi", 100_000))
+    run(budgets.set_budget("Health", 50_000))
+    _spend(db_path, 90_000, category="Taxi", timestamp="2026-12-30 10:00")
+    _spend(db_path, 50_000, category="Health", timestamp="2026-12-30 10:00")
+
+    run(send_budget_alerts(bot, "1", today=date(2026, 12, 30)))
+
+    assert sorted(m["text"] for m in bot.sent) == [
+        "Health budget used up",
+        "Taxi budget: 90% used, 10,000 UZS left, 1 day to go",
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -339,7 +354,7 @@ def test_new_transaction_notification_is_followed_by_an_alert(db_path):  # noqa:
         internal.set_bot(None, None)
 
     assert len(bot.sent) == 2
-    assert bot.sent[1]["text"].startswith("Uncategorized: 90% of the 100,000 UZS budget used")
+    assert bot.sent[1]["text"].startswith("Uncategorized budget: 90% used")
 
 
 class FailingAlertBot(FakeBot):
@@ -380,7 +395,7 @@ def test_category_button_is_followed_by_an_alert(db_path):  # noqa: F811
     run(handlers.category_callback(_update(query), SimpleNamespace(bot=bot)))
 
     (alert,) = bot.sent
-    assert alert["text"].startswith("Taxi: 95% of the 100,000 UZS budget used")
+    assert alert["text"].startswith("Taxi budget: 95% used")
 
 
 def test_custom_category_is_followed_by_an_alert(db_path):  # noqa: F811
@@ -402,5 +417,5 @@ def test_custom_category_is_followed_by_an_alert(db_path):  # noqa: F811
 
     run(handlers.text_message(update, SimpleNamespace(bot=bot)))
 
-    assert replies == ["Transaction #%d categorized as: Hobby" % new]
-    assert [m["text"] for m in bot.sent] == ["Hobby: over the 100,000 UZS budget (120,000 spent)."]
+    assert replies == ["Filed under Hobby ✓"]
+    assert [m["text"] for m in bot.sent] == ["Hobby budget passed by 20,000 UZS"]

@@ -2,7 +2,7 @@
 
 New messages are remembered by id when sent. For messages sent before this
 existed, the transaction is found from the amount and time in their text
-(the "New transaction!" format from backend/bot/notifications.py).
+(the old "New transaction!" format; such messages are still in the chat).
 """
 
 from __future__ import annotations

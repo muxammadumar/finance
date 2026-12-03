@@ -23,6 +23,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import List, Optional
 from zoneinfo import ZoneInfo
 
+from backend.bot.fmt import HTML
 from backend.bot.report_text import format_week
 from backend.db.session import get_db
 from backend.services import missed, weekly
@@ -119,7 +120,9 @@ async def send_due_summary(bot, chat_id: str, now: datetime) -> Optional[date]:
     if monday is None:
         return None
     report = await weekly.week_report(monday)
-    await bot.send_message(chat_id=int(chat_id), text=format_week(report))
+    await bot.send_message(
+        chat_id=int(chat_id), text=format_week(report, _local(now).date()), parse_mode=HTML
+    )
     await set_state(LAST_SUMMARY_KEY, monday.isoformat())
     logger.info("Sent the weekly summary of %s", monday.isoformat())
     return monday

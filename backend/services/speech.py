@@ -70,7 +70,7 @@ async def transcribe(path: str) -> str:
         text = await asyncio.to_thread(_transcribe_sync, path)
     except Exception:
         logger.exception("Transcription failed for %s", path)
-        raise SpeechError("Couldn't process the voice message, try again or type it.")
+        raise SpeechError("Could not process that voice message. Try again or type it")
     if not text:
-        raise SpeechError("Couldn't hear anything in that voice message.")
+        raise SpeechError("I heard nothing in that voice message")
     return text

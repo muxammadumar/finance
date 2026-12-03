@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from pydantic import BaseModel, ValidationError
 
+from backend.bot.fmt import esc, money, number, when
 from backend.bot.notifications import EXPENSE_CATEGORIES, INCOME_CATEGORIES
 from backend.services.debts import DEBT_TX_TYPE, DEBT_TYPE_BY_CATEGORY
 
@@ -35,6 +36,9 @@ CURRENCIES = ("UZS", "USD")
 
 class AIEntryError(Exception):
     """The text could not be turned into a valid entry; message is user-facing."""
+
+
+NOT_UNDERSTOOD = "I did not understand. Try: spent 20k on taxi"
 
 
 class Entry(BaseModel):
@@ -168,9 +172,9 @@ def _resolve_timestamp(value: Optional[str], now: datetime) -> str:
     try:
         when = datetime.strptime(value, TIMESTAMP_FORMAT).replace(tzinfo=now.tzinfo)
     except ValueError:
-        raise AIEntryError("Couldn't read the date %r." % value)
+        raise AIEntryError("I could not read the date %s" % value)
     if when > now + MAX_FUTURE_SKEW:
-        raise AIEntryError("The date %s is in the future." % value)
+        raise AIEntryError("The date %s is in the future" % value)
     return value
 
 
@@ -190,35 +194,35 @@ def build_entry(data: Dict[str, Any], accounts: Dict[str, str], now: datetime) -
     try:
         reply = _ModelReply(**data)
     except ValidationError:
-        raise AIEntryError("Couldn't understand that as a money record.")
+        raise AIEntryError(NOT_UNDERSTOOD)
 
     if reply.kind == "unknown":
-        raise AIEntryError("That doesn't look like a money record.")
+        raise AIEntryError("That is not about money. Try: spent 20k on taxi")
     if reply.amount <= 0:
-        raise AIEntryError("The amount must be positive.")
+        raise AIEntryError("The amount must be more than zero")
     if reply.account not in accounts:
-        raise AIEntryError("Unknown account %r." % reply.account)
+        raise AIEntryError("I do not know the account %s" % reply.account)
 
     to_account, to_amount, to_currency = None, None, None
     if reply.kind in ("transfer", "exchange"):
         to_account = reply.to_account
         if to_account not in accounts or to_account == reply.account:
-            raise AIEntryError("Need a second, different account to move the money to.")
+            raise AIEntryError("Say which other account the money went to")
         to_amount = reply.to_amount if reply.to_amount is not None else (
             reply.amount if reply.kind == "transfer" else None
         )
         to_currency = reply.to_currency or (reply.currency if reply.kind == "transfer" else None)
         if to_amount is None or to_amount <= 0 or to_currency is None:
-            raise AIEntryError("For an exchange, say how much you got and in which currency.")
+            raise AIEntryError("Say how much you got and in which currency")
         if reply.kind == "exchange" and to_currency == reply.currency:
-            raise AIEntryError("An exchange needs two different currencies.")
+            raise AIEntryError("An exchange needs two different currencies")
 
     category = _category(reply.kind, reply.category)
     person = " ".join((reply.person or "").split()) or None
     direction = None
     if reply.kind == "debt":
         if not person or reply.direction is None:
-            raise AIEntryError("Say who owes whom, e.g. 'Javohir owes me 100k'.")
+            raise AIEntryError("Say who owes whom, like: Ali owes me 100k")
         direction = reply.direction
     elif category not in DEBT_TYPE_BY_CATEGORY:
         person = None
@@ -264,7 +268,7 @@ async def _ask_model(
 ) -> Dict[str, Any]:
     """One structured-output call to OpenRouter; returns the parsed JSON object."""
     if not api_key:
-        raise AIEntryError("AI is not configured (OPENROUTER_API_KEY missing).")
+        raise AIEntryError("Typed entries are switched off on the server")
 
     body = {
         "model": model,
@@ -290,20 +294,20 @@ async def _ask_model(
             if content:
                 break
         if not content:
-            raise AIEntryError("The AI gave an empty answer, please try again.")
+            raise AIEntryError("No answer came back. Please try again")
         data = json.loads(content)
     except httpx.HTTPError as exc:
         logger.error("OpenRouter request failed: %s", exc)
-        raise AIEntryError("The AI service is unavailable right now, try again later.")
+        raise AIEntryError("Could not read that right now. Try again in a minute")
     except (KeyError, IndexError, TypeError, ValueError) as exc:
         logger.error("Unexpected OpenRouter reply: %s", exc)
-        raise AIEntryError("Couldn't understand that as a money record.")
+        raise AIEntryError(NOT_UNDERSTOOD)
     finally:
         if owns_client:
             await client.aclose()
 
     if not isinstance(data, dict):
-        raise AIEntryError("Couldn't understand that as a money record.")
+        raise AIEntryError(NOT_UNDERSTOOD)
     return data
 
 
@@ -373,21 +377,21 @@ def build_reply(data: Dict[str, Any], tx: Dict[str, Any]) -> ReplyAction:
     try:
         reply = _ModelReplyAction(**data)
     except ValidationError:
-        raise AIEntryError("Couldn't understand what to do with this transaction.")
+        raise AIEntryError("I did not understand what to do with this payment")
 
     if reply.action == "debt":
         person = _clean_name(reply.person or "")
         if not person or reply.debt_type is None:
-            raise AIEntryError("Say who it was with, e.g. 'Javohir paid this back'.")
+            raise AIEntryError("Say who it was with, like: Ali paid this back")
         if DEBT_TX_TYPE[reply.debt_type] != tx["type"]:
-            raise AIEntryError("That doesn't match this transaction: money went %s." % (
+            raise AIEntryError("That does not fit: this money went %s" % (
                 "out" if tx["type"] == "debit" else "in"))
         return ReplyAction(action="debt", person=person, debt_type=reply.debt_type)
 
     if reply.action != "split":
-        raise AIEntryError("Reply with e.g. 'split with Ali and Temur' or 'Javohir paid this back'.")
+        raise AIEntryError("Reply like: split with Ali and Temur, or: Ali paid this back")
     if tx["type"] != "debit":
-        raise AIEntryError("Only a payment you made can be split.")
+        raise AIEntryError("Only money you paid can be split")
     return ReplyAction(action="split", shares=_split_shares(reply, tx["amount"]))
 
 
@@ -395,9 +399,9 @@ def _split_shares(reply: "_ModelReplyAction", total: float) -> List[Tuple[str, f
     if reply.shares:
         shares = [(_clean_name(s.person), round(s.amount, 2)) for s in reply.shares]
         if any(not person or amount <= 0 for person, amount in shares):
-            raise AIEntryError("Each share needs a name and a positive amount.")
+            raise AIEntryError("Each share needs a name and an amount")
         if sum(amount for _, amount in shares) > total:
-            raise AIEntryError("The shares add up to more than the payment.")
+            raise AIEntryError("The shares add up to more than the payment")
         return shares
 
     people = []  # type: List[str]
@@ -405,7 +409,7 @@ def _split_shares(reply: "_ModelReplyAction", total: float) -> List[Tuple[str, f
         if name and name.lower() not in {p.lower() for p in people}:
             people.append(name)
     if not people:
-        raise AIEntryError("Who to split with? e.g. 'split with Ali and Temur'.")
+        raise AIEntryError("Say who to split with, like: split with Ali and Temur")
     parts = len(people) + (1 if reply.include_me else 0)
     # Whole tiyin per share; any remainder stays with the user.
     share = int(round(total * 100)) // parts / 100.0
@@ -423,67 +427,86 @@ async def parse_reply(
     return build_reply(data, tx)
 
 
+# A typed entry whose time is this close to now was given no time: "now"
+# would only repeat what the user already knows.
+_JUST_NOW = timedelta(minutes=5)
+
+_DEBT_PHRASES = {
+    "lent": "You lent %(person)s %(amount)s",
+    "repaid": "You paid %(person)s back %(amount)s",
+    "returned": "%(person)s paid you back %(amount)s",
+    "borrowed": "You borrowed %(amount)s from %(person)s",
+}
+
+
 def describe_reply(action: ReplyAction, tx: Dict[str, Any]) -> str:
+    """The proposal under a reply to a transaction, as HTML."""
     currency = tx["currency"]
-
-    def money(amount: float) -> str:
-        return "{:,.2f} {}".format(amount, currency)
-
     if action.action == "split":
         others = sum(amount for _, amount in action.shares)
-        lines = ["✂️ Split %s (%s):" % (money(tx["amount"]), tx.get("merchant") or "payment")]
-        lines.extend("    %s owes you %s" % (person, money(amount)) for person, amount in action.shares)
-        lines.append("Your share: %s" % money(tx["amount"] - others))
-        return "\n".join(lines)
+        head = "<b>Split %s</b>" % esc(money(tx["amount"], currency))
+        if tx.get("merchant"):
+            head += " · %s" % esc(tx["merchant"])
+        parts = ["%s %s" % (esc(person), number(amount)) for person, amount in action.shares]
+        mine = round(tx["amount"] - others, 2)
+        if mine > 0:
+            parts.append("you %s" % number(mine))
+        return "%s\n%s" % (head, " · ".join(parts))
 
-    amount = money(tx["amount"])
-    phrases = {
-        "lent": "You lent %s to %s" % (amount, action.person),
-        "repaid": "You paid %s back %s" % (action.person, amount),
-        "returned": "%s paid you back %s" % (action.person, amount),
-        "borrowed": "You borrowed %s from %s" % (amount, action.person),
+    return _DEBT_PHRASES[action.debt_type] % {
+        "person": esc(action.person), "amount": esc(money(tx["amount"], currency)),
     }
-    return "\U0001f91d %s" % phrases[action.debt_type]
 
 
-def describe_entry(entry: Entry, accounts: Dict[str, str]) -> str:
-    """Human-readable summary shown before the user confirms."""
+def _note_and_time(entry: Entry, now: datetime) -> List[str]:
+    """The note and, unless it is about now, the time; both escaped."""
+    parts = [esc(entry.description)] if entry.description else []
+    try:
+        moment = datetime.strptime(entry.timestamp, TIMESTAMP_FORMAT).replace(tzinfo=TASHKENT)
+    except ValueError:
+        return parts + [esc(entry.timestamp)]
+    if abs(now.astimezone(TASHKENT) - moment) > _JUST_NOW:
+        parts.append(esc(when(entry.timestamp, now)))
+    return parts
 
-    def money(amount: float, currency: str) -> str:
-        return "{:,.2f} {}".format(amount, currency)
+
+def describe_entry(entry: Entry, accounts: Dict[str, str], now: Optional[datetime] = None) -> str:
+    """The proposal shown before the user confirms a typed entry, as HTML.
+
+    Account labels ("Uzcard") are shown instead of names when configured.
+    """
+    now = now or datetime.now(TASHKENT)
 
     def name(account: Optional[str]) -> str:
-        label = accounts.get(account or "", "")
-        return "%s (%s)" % (account, label) if label and label != account else str(account)
+        return esc(accounts.get(account or "") or account or "?")
+
+    amount = esc(money(entry.amount, entry.currency))
+    details = _note_and_time(entry, now)
 
     if entry.kind == "debt":
-        amount = money(entry.amount, entry.currency)
         if entry.direction == "owes_me":
-            head = "\U0001f91d %s owes you %s" % (entry.person, amount)
+            head = "<b>%s owes you %s</b>" % (esc(entry.person), amount)
         else:
-            head = "\U0001f91d You owe %s %s" % (entry.person, amount)
-        lines = [head, "(no money moves now)"]
-        if entry.description:
-            lines.append("\U0001f4dd %s" % entry.description)
+            head = "<b>You owe %s %s</b>" % (esc(entry.person), amount)
+        lines = [head]
+        if details:
+            lines.append(" · ".join(details))
+        lines.append("No payment is recorded, only the debt")
         return "\n".join(lines)
 
-    if entry.kind == "expense":
-        head = "➖ Expense: %s from %s" % (money(entry.amount, entry.currency), name(entry.account))
-    elif entry.kind == "income":
-        head = "➕ Income: %s to %s" % (money(entry.amount, entry.currency), name(entry.account))
-    elif entry.kind == "transfer":
-        head = "↔️ Transfer: %s %s → %s" % (
-            money(entry.amount, entry.currency), name(entry.account), name(entry.to_account))
-    else:
+    if entry.kind == "exchange":
         rate = (entry.amount / entry.to_amount) if entry.currency == "UZS" else (entry.to_amount / entry.amount)
-        head = "\U0001f4b1 Exchange: %s (%s) → %s (%s), rate {:,.2f}".format(rate) % (
-            money(entry.amount, entry.currency), name(entry.account),
-            money(entry.to_amount, entry.to_currency), name(entry.to_account))
+        head = "<b>Exchange %s → %s</b> · rate %s" % (
+            amount, esc(money(entry.to_amount, entry.to_currency)), number(rate))
+        second = ["%s → %s" % (name(entry.account), name(entry.to_account))] + details
+        return "%s\n%s" % (head, " · ".join(second))
 
-    lines = [head, "\U0001f3f7 %s" % entry.category]
-    if entry.person:
-        lines.append("\U0001f464 %s" % entry.person)
-    if entry.description:
-        lines.append("\U0001f4dd %s" % entry.description)
-    lines.append("\U0001f553 %s" % entry.timestamp)
-    return "\n".join(lines)
+    if entry.kind == "transfer":
+        head = "<b>Move %s</b> · %s → %s" % (amount, name(entry.account), name(entry.to_account))
+    else:
+        verb, preposition = ("Spent", "from") if entry.kind == "expense" else ("Received", "to")
+        head = "<b>%s %s</b> %s %s · %s" % (
+            verb, amount, preposition, name(entry.account), esc(entry.category))
+        if entry.person:
+            head += " · %s" % esc(entry.person)
+    return "\n".join([head, " · ".join(details)]) if details else head

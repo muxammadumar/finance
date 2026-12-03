@@ -81,7 +81,8 @@ def test_card_expense_categorizes_the_existing_bank_transaction(db_path):
 
 
 def test_card_expense_without_bank_transaction_is_refused(db_path):
-    with pytest.raises(EntrySaveError):
+    message = r"^The bank has not reported 50,000 UZS on \*\*\*1111 yet. Send this again once it has$"
+    with pytest.raises(EntrySaveError, match=message):
         asyncio.run(save_entry(_entry(amount=50000, currency="UZS", account="***1111")))
 
     assert _rows(db_path) == []

@@ -1,4 +1,10 @@
-"""Telegram bot command and callback handlers."""
+"""Telegram bot command and callback handlers.
+
+Messages that need bold or a folded quote are sent with parse_mode="HTML";
+every dynamic string in them goes through fmt.esc. Short replies (errors,
+"Filed under ...") are plain text. Wording rules: short, plain words, no
+emoji, amounts and dates through backend/bot/fmt.py.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +15,7 @@ import tempfile
 from datetime import datetime, timedelta
 from typing import Dict, Optional, Tuple
 
-from telegram import BotCommand, Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram import BotCommand, Update, InlineKeyboardMarkup
 from telegram.ext import (
     ContextTypes,
     CommandHandler,
@@ -20,11 +26,12 @@ from telegram.ext import (
 
 from backend import config
 from backend.services import transactions as svc
+from backend.bot.fmt import HTML, button, esc
 from backend.bot.notifications import (
-    FILED_AS_MARKER,
     build_keyboard,
     send_budget_alerts_safely,
     send_transaction_notification,
+    transaction_text,
 )
 from backend.bot.report_text import format_balances, format_debts, format_month, format_week
 from backend.services import reports, weekly
@@ -58,54 +65,54 @@ _pending_custom_category = {}  # type: dict[int, int]
 # /start
 # ---------------------------------------------------------------------------
 
+START_TEXT = (
+    "I track your money.\n"
+    "\n"
+    "Card payments arrive here by themselves: tap a category.\n"
+    "Cash and anything else: just type or say it.\n"
+    "Reply to a payment to split it or mark a debt.\n"
+    "\n"
+    "<blockquote expandable>spent 20$ cash on dinner\n"
+    "changed 100$ to 1.2m sum\n"
+    "withdrew 500k from uzcard\n"
+    "Ali owes me 100k\n"
+    "Reply: split with Ali and Temur\n"
+    "Reply: Ali 150k, Temur 100k\n"
+    "Reply: Ali paid this back</blockquote>\n"
+    "\n"
+    "/month /week /balance /debts /uncategorized"
+)
+
+
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Handle /start -- greet the user."""
-    await update.message.reply_text(
-        "Hello! I track your money.\n\n"
-        "Commands:\n"
-        "/month - income and spending this month (/month 2026-11 for another)\n"
-        "/balance - balances of cards and cash\n"
-        "/week - this week so far (/week last for the previous one)\n"
-        "/debts - money owed to you and by you\n"
-        "/uncategorized - show transactions needing a category\n\n"
-        "Bank transactions arrive here by themselves with category "
-        "buttons. Cash and other things you can just type, e.g.:\n"
-        "- spent 20$ cash on dinner\n"
-        "- changed 100$ to 1.2m sum\n"
-        "- withdrew 500k from uzcard\n"
-        "- Ali paid back 200k\n"
-        "- Javohir owes me 100k\n"
-        "I'll show what I understood and save it once you confirm.\n\n"
-        "Reply to a transaction message to act on it, e.g.:\n"
-        "- split with Ali, Temur and Javohir\n"
-        "- Ali 150k, Temur 100k\n"
-        "- Javohir paid this back\n"
-        "Voice messages work too."
-    )
+    """Handle /start: what the bot does, with examples folded away."""
+    await update.message.reply_text(START_TEXT, parse_mode=HTML)
 
 
 # ---------------------------------------------------------------------------
 # /uncategorized
 # ---------------------------------------------------------------------------
 
+# Sent at once; more would flood the chat.
+UNCATEGORIZED_BATCH = 10
+GONE = "That transaction no longer exists"
+
+
 async def uncategorized_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Show the list of uncategorized transactions with category buttons."""
     rows = await svc.get_uncategorized()
     if not rows:
-        await update.message.reply_text("All transactions are categorized!")
+        await update.message.reply_text("Nothing left to file")
         return
 
-    # Send first 10 to avoid flooding
-    count = len(rows)
-    shown = rows[:10]
-    for tx in shown:
+    for tx in rows[:UNCATEGORIZED_BATCH]:
         await send_transaction_notification(
             context.bot, str(update.effective_chat.id), tx
         )
 
-    if count > 10:
+    if len(rows) > UNCATEGORIZED_BATCH:
         await update.message.reply_text(
-            "%d more uncategorized transactions not shown." % (count - 10)
+            "%d more. Send /uncategorized again after these" % (len(rows) - UNCATEGORIZED_BATCH)
         )
 
 
@@ -116,7 +123,9 @@ async def uncategorized_command(update: Update, context: ContextTypes.DEFAULT_TY
 async def category_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handle inline keyboard button presses.
 
-    Callback data format: ``cat:<tx_id>:<category>``
+    Callback data format: ``cat:<tx_id>:<category>``. The message is rebuilt
+    from the transaction in the database, so a message in any earlier
+    format works the same.
     """
     query = update.callback_query
     await query.answer()
@@ -134,21 +143,23 @@ async def category_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if category == "Other":
         # Ask user to type a custom category
-        chat_id = update.effective_chat.id
-        _pending_custom_category[chat_id] = tx_id
+        tx = await svc.get_transaction(tx_id)
+        if tx is None:
+            await query.edit_message_text(text=GONE)
+            return
+        _pending_custom_category[update.effective_chat.id] = tx_id
         await query.edit_message_text(
-            text=query.message.text + "\n\nType your custom category:"
+            text=transaction_text(tx) + "\nType the category name", parse_mode=HTML
         )
         return
 
     tx = await svc.set_category(tx_id, category)
     if tx is None:
-        await query.edit_message_text(text="Transaction not found.")
+        await query.edit_message_text(text=GONE)
         return
 
     await query.edit_message_text(
-        text=query.message.text.rsplit("\nSelect category:", 1)[0]
-        + "\n\nCategorized as: %s" % category
+        text="%s\n%s ✓" % (transaction_text(tx), esc(category)), parse_mode=HTML
     )
     await send_budget_alerts_safely(getattr(context, "bot", None), update.effective_chat.id)
 
@@ -156,8 +167,8 @@ async def category_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def change_category_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """"Change category" under an automatically filed transaction.
 
-    Callback data format: ``chg:<tx_id>``. Turns the message back into the
-    usual "Select category:" one; category_callback then handles the pick.
+    Callback data format: ``chg:<tx_id>``. Shows the transaction with the
+    full keyboard again; category_callback then handles the pick.
     """
     query = update.callback_query
     await query.answer()
@@ -169,12 +180,12 @@ async def change_category_callback(update: Update, context: ContextTypes.DEFAULT
 
     tx = await svc.get_transaction(tx_id)
     if tx is None:
-        await query.edit_message_text(text="Transaction not found.")
+        await query.edit_message_text(text=GONE)
         return
 
-    header = (query.message.text or "").split(FILED_AS_MARKER, 1)[0]
     await query.edit_message_text(
-        text=header + "\n\nSelect category:",
+        text=transaction_text(tx),
+        parse_mode=HTML,
         reply_markup=build_keyboard(tx_id, tx["type"]),
     )
 
@@ -196,18 +207,16 @@ async def text_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     category = update.message.text.strip()
     if not category:
-        await update.message.reply_text("Category cannot be empty. Try again:")
+        await update.message.reply_text("Type a category name")
         _pending_custom_category[chat_id] = tx_id
         return
 
     tx = await svc.set_category(tx_id, category)
     if tx is None:
-        await update.message.reply_text("Transaction not found.")
+        await update.message.reply_text(GONE)
         return
 
-    await update.message.reply_text(
-        "Transaction #%d categorized as: %s" % (tx_id, category)
-    )
+    await update.message.reply_text("Filed under %s ✓" % category)
     await send_budget_alerts_safely(getattr(context, "bot", None), chat_id)
 
 
@@ -232,18 +241,35 @@ async def _propose_typed_entry(update: Update, text: str) -> None:
             model=config.OPENROUTER_MODEL,
         )
     except AIEntryError as exc:
-        await update.message.reply_text("\U0001f914 %s" % exc)
+        await update.message.reply_text(str(exc))
         return
 
     key = secrets.token_hex(_ENTRY_KEY_BYTES)
     _pending_entries[key] = entry
-    keyboard = InlineKeyboardMarkup([[
-        InlineKeyboardButton("✅ Save", callback_data="ai:save:%s" % key),
-        InlineKeyboardButton("❌ Cancel", callback_data="ai:cancel:%s" % key),
-    ]])
     await update.message.reply_text(
-        "I understood:\n%s" % describe_entry(entry, accounts), reply_markup=keyboard
+        describe_entry(entry, accounts), parse_mode=HTML, reply_markup=_save_cancel("ai", key)
     )
+
+
+def _save_cancel(prefix: str, key: str) -> InlineKeyboardMarkup:
+    """Save (green) and Cancel (red) under a proposal; ``<prefix>:save|cancel:<key>``."""
+    return InlineKeyboardMarkup([[
+        button("Save", "%s:save:%s" % (prefix, key), style="success"),
+        button("Cancel", "%s:cancel:%s" % (prefix, key), style="danger"),
+    ]])
+
+
+async def _set_status(query, status: str) -> None:
+    """Append a status line ("Saved ✓") to a proposal, keeping its formatting.
+
+    *status* must already be HTML-escaped. A message sent as plain text has
+    no tags, so its text_html is just its escaped text.
+    """
+    message = query.message
+    current = getattr(message, "text_html", None)
+    if current is None:
+        current = esc(message.text or "")
+    await query.edit_message_text(text="%s\n%s" % (current, status), parse_mode=HTML)
 
 
 async def voice_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -255,11 +281,11 @@ async def voice_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     seconds = duration.total_seconds() if hasattr(duration, "total_seconds") else duration
     if not is_acceptable_length(seconds):
         await update.message.reply_text(
-            "\U0001f399 Voice messages up to %d seconds, please." % MAX_VOICE_SECONDS
+            "Voice messages can be up to %d seconds" % MAX_VOICE_SECONDS
         )
         return
 
-    status = await update.message.reply_text("\U0001f399 Listening…")
+    status = await update.message.reply_text("Listening…")
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "voice")
         tg_file = await voice.get_file()
@@ -267,9 +293,9 @@ async def voice_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         try:
             text = await transcribe(path)
         except SpeechError as exc:
-            await status.edit_text("\U0001f399 %s" % exc)
+            await status.edit_text(str(exc))
             return
-    await status.edit_text("\U0001f399 Heard: %s" % text)
+    await status.edit_text("Heard: %s" % text)
     await _route_free_text(update, text)
 
 
@@ -286,6 +312,9 @@ async def _route_free_text(update: Update, text: str) -> None:
     await _propose_typed_entry(update, text)
 
 
+SAVED = "Saved ✓"
+CANCELLED = "Cancelled"
+
 # Reply actions waiting for confirmation: key -> (transaction id, action).
 _pending_replies = {}  # type: Dict[str, Tuple[int, ReplyAction]]
 
@@ -293,21 +322,19 @@ _pending_replies = {}  # type: Dict[str, Tuple[int, ReplyAction]]
 async def _propose_reply_action(update: Update, tx_id: int, text: str) -> None:
     tx = await svc.get_transaction(tx_id)
     if tx is None:
-        await update.message.reply_text("That transaction no longer exists.")
+        await update.message.reply_text(GONE)
         return
     try:
         action = await parse_reply(text, tx, config.OPENROUTER_API_KEY, config.OPENROUTER_MODEL)
     except AIEntryError as exc:
-        await update.message.reply_text("\U0001f914 %s" % exc)
+        await update.message.reply_text(str(exc))
         return
 
     key = secrets.token_hex(_ENTRY_KEY_BYTES)
     _pending_replies[key] = (tx_id, action)
-    keyboard = InlineKeyboardMarkup([[
-        InlineKeyboardButton("✅ Save", callback_data="rp:save:%s" % key),
-        InlineKeyboardButton("❌ Cancel", callback_data="rp:cancel:%s" % key),
-    ]])
-    await update.message.reply_text(describe_reply(action, tx), reply_markup=keyboard)
+    await update.message.reply_text(
+        describe_reply(action, tx), parse_mode=HTML, reply_markup=_save_cancel("rp", key)
+    )
 
 
 async def reply_action_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -318,10 +345,10 @@ async def reply_action_callback(update: Update, context: ContextTypes.DEFAULT_TY
     _, choice, key = (query.data or "::").split(":", 2)
     pending = _pending_replies.pop(key, None)
     if pending is None:
-        await query.edit_message_text(query.message.text + "\n\n⏳ Expired, reply again.")
+        await _set_status(query, "Expired. Reply again")
         return
     if choice != "save":
-        await query.edit_message_text(query.message.text + "\n\n❌ Cancelled.")
+        await _set_status(query, CANCELLED)
         return
 
     tx_id, action = pending
@@ -331,9 +358,9 @@ async def reply_action_callback(update: Update, context: ContextTypes.DEFAULT_TY
         else:
             await debts.record_debt_payment(tx_id, action.person, action.debt_type)
     except debts.DebtError as exc:
-        await query.edit_message_text(query.message.text + "\n\n⚠️ Not saved: %s" % exc)
+        await _set_status(query, "Not saved: %s" % esc(exc))
         return
-    await query.edit_message_text(query.message.text + "\n\n✅ Saved. /debts to see all.")
+    await _set_status(query, SAVED)
 
 
 async def ai_entry_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -344,22 +371,20 @@ async def ai_entry_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     _, action, key = (query.data or "::").split(":", 2)
     entry = _pending_entries.pop(key, None)
     if entry is None:
-        await query.edit_message_text(query.message.text + "\n\n⏳ Expired, send it again.")
+        await _set_status(query, "Expired. Send it again")
         return
     if action != "save":
-        await query.edit_message_text(query.message.text + "\n\n❌ Cancelled.")
+        await _set_status(query, CANCELLED)
         return
 
     try:
         saved = await save_entry(entry)
     except EntrySaveError as exc:
-        await query.edit_message_text(query.message.text + "\n\n⚠️ Not saved: %s" % exc)
+        await _set_status(query, "Not saved: %s" % esc(exc))
         return
+    await _set_status(query, SAVED)
     if not saved:
-        await query.edit_message_text(query.message.text + "\n\n✅ Saved. /debts to see all.")
         return
-    ids = ", ".join("#%d" % tx["id"] for tx in saved)
-    await query.edit_message_text(query.message.text + "\n\n✅ Saved (%s)." % ids)
     # Replying to this message (e.g. "split with Ali") then acts on the entry.
     await bot_messages.remember(query.message.chat_id, query.message.message_id, saved[0]["id"])
 
@@ -376,16 +401,16 @@ async def month_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         try:
             chosen = datetime.strptime(context.args[0], "%Y-%m")
         except ValueError:
-            await update.message.reply_text("Usage: /month or /month 2026-11")
+            await update.message.reply_text("Use /month or /month 2026-11")
             return
         year, month = chosen.year, chosen.month
     report = await reports.month_report(year, month)
-    await update.message.reply_text(format_month(year, month, report))
+    await update.message.reply_text(format_month(year, month, report), parse_mode=HTML)
 
 
 async def balance_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     rows = await reports.balances(get_accounts())
-    await update.message.reply_text(format_balances(rows))
+    await update.message.reply_text(format_balances(rows, _today()))
 
 
 async def debts_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -403,20 +428,21 @@ async def week_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     days = today.weekday() + 1
     if context.args:
         if context.args[0].lower() != "last":
-            await update.message.reply_text("Usage: /week or /week last")
+            await update.message.reply_text("Use /week or /week last")
             return
         monday, days = monday - timedelta(days=weekly.DAYS_IN_WEEK), weekly.DAYS_IN_WEEK
-    await update.message.reply_text(format_week(await weekly.week_report(monday, days)))
+    report = await weekly.week_report(monday, days)
+    await update.message.reply_text(format_week(report, today), parse_mode=HTML)
 
 
 # Shown in Telegram's command menu (set at startup in backend/main.py).
 BOT_COMMANDS = [
-    BotCommand("month", "Income and spending this month (or /month 2026-11)"),
-    BotCommand("balance", "Balances of cards and cash"),
-    BotCommand("week", "This week's spending (or /week last)"),
-    BotCommand("debts", "Money owed to you and by you"),
-    BotCommand("uncategorized", "Transactions still needing a category"),
-    BotCommand("start", "How to use the bot"),
+    BotCommand("month", "This month"),
+    BotCommand("balance", "Balances"),
+    BotCommand("week", "This week"),
+    BotCommand("debts", "Debts"),
+    BotCommand("uncategorized", "Payments to file"),
+    BotCommand("start", "How it works"),
 ]
 
 

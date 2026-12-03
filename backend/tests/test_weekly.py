@@ -13,6 +13,7 @@ from backend.bot import handlers
 from backend.bot.report_text import format_week
 from backend.db.session import run_migrations
 from backend.services import weekly
+from backend.tests.html_check import assert_safe_html
 from scraper import db as scraper_db
 
 # Monday 30 Nov .. Sunday 6 Dec 2026: a week spanning two months.
@@ -196,72 +197,98 @@ def _sample(**changes):
     return report
 
 
-def test_format_full_week():
-    text = format_week(_sample())
+SUNDAY = date(2026, 12, 6)
 
-    assert text.splitlines()[0] == "\U0001f4c5 Week of 30 Nov – 6 Dec 2026"
-    assert "➖ Spending: 880,000.00 UZS" in text
-    assert "12% less than the week before" in text
-    assert "➕ Income: 5,000,000.00 UZS" in text
-    assert "    Groceries: 300,000.00 UZS" in text
-    assert "Largest payment: SHOP, 300,000.00 UZS on 2 Dec" in text
-    assert "USD" not in text
+
+def _week(**changes):
+    text = format_week(_sample(**changes), SUNDAY)
+    assert_safe_html(text)
+    return text
+
+
+def test_format_full_week():
+    assert _week(usd_spending=20.0, uncategorized=2) == (
+        "<b>30 Nov – 6 Dec</b>\n"
+        "\n"
+        "Spent <b>880,000 UZS</b> · 12% less than the week before\n"
+        "Groceries 300,000 · Taxi 250,000 · Health 50,000\n"
+        "Largest: SHOP 300,000 on 2 Dec\n"
+        "Income 5,000,000 UZS · also spent $20\n"
+        "2 payments need a category: /uncategorized"
+    )
+
+
+def test_format_without_dollars_or_uncategorized():
+    text = _week()
+
+    assert "$" not in text
     assert "/uncategorized" not in text
+    assert text.splitlines()[-1] == "Income 5,000,000 UZS"
 
 
 def test_format_more_than_the_week_before():
-    assert "30% more than the week before" in format_week(_sample(spending=1300000.0))
+    assert "· 30% more than the week before" in _week(spending=1300000.0)
 
 
 def test_format_same_as_the_week_before():
-    assert "Same as the week before" in format_week(_sample(spending=1000000.0))
+    assert "Spent <b>1,000,000 UZS</b> · same as the week before" in _week(spending=1000000.0)
 
 
 def test_format_without_a_previous_week():
-    text = format_week(_sample(previous_spending=None))
+    text = _week(previous_spending=None)
 
     assert "week before" not in text
-    assert "➖ Spending: 880,000.00 UZS" in text
+    assert "Spent <b>880,000 UZS</b>\n" in text
 
 
 def test_format_previous_week_with_nothing_spent_has_no_percentage():
-    assert "week before" not in format_week(_sample(previous_spending=0.0))
+    assert "week before" not in _week(previous_spending=0.0)
 
 
 def test_format_nothing_spent():
-    text = format_week(_sample(spending=0.0, top_categories=[], largest=None, income=0.0))
+    text = _week(spending=0.0, top_categories=[], largest=None, income=0.0)
 
-    assert "No spending this week." in text
-    assert "Spending:" not in text
-    assert "Largest" not in text
-    assert "Income" not in text
+    assert text == "<b>30 Nov – 6 Dec</b>\n\nNo spending this week"
 
 
-def test_format_dollars_get_their_own_line():
-    assert "Also spent 20.00 USD." in format_week(_sample(usd_spending=20.0))
+def test_format_only_dollars_spent():
+    text = _week(spending=0.0, top_categories=[], largest=None, income=0.0, usd_spending=20.5)
+
+    assert text == "<b>30 Nov – 6 Dec</b>\n\nSpent <b>$20.50</b>"
 
 
-def test_format_ends_with_uncategorized_hint():
-    text = format_week(_sample(uncategorized=3))
-
-    assert text.splitlines()[-1] == "3 transactions still need a category: /uncategorized"
+def test_format_dollars_without_income():
+    assert _week(income=0.0, usd_spending=20.0).splitlines()[-1] == "Also spent $20"
 
 
 def test_format_one_uncategorized():
-    assert format_week(_sample(uncategorized=1)).endswith("1 transaction still needs a category: /uncategorized")
+    assert _week(uncategorized=1).endswith("\n1 payment needs a category: /uncategorized")
+
+
+def test_format_escapes_names():
+    text = _week(top_categories=[("A&B <x>", 1.0)], largest={"name": "A&B <x>", "amount": 1.0, "date": "2026-12-02"})
+
+    assert "A&amp;B &lt;x&gt; 1" in text
+    assert "Largest: A&amp;B &lt;x&gt; 1 on 2 Dec" in text
 
 
 def test_format_week_so_far():
-    text = format_week(_sample(days=3, end="2026-12-02"))
+    text = format_week(_sample(days=3, end="2026-12-02"), date(2026, 12, 2))
 
-    assert text.splitlines()[0] == "\U0001f4c5 This week so far, 30 Nov – 2 Dec 2026"
+    assert text.splitlines()[0] == "<b>This week so far, 30 Nov – 2 Dec</b>"
     assert "12% less than the same days last week" in text
 
 
 def test_format_week_across_years():
-    text = format_week(_sample(start="2026-12-28", end="2027-01-03"))
+    text = format_week(_sample(start="2026-12-28", end="2027-01-03"), date(2027, 1, 3))
 
-    assert text.splitlines()[0] == "\U0001f4c5 Week of 28 Dec 2026 – 3 Jan 2027"
+    assert text.splitlines()[0] == "<b>28 Dec 2026 – 3 Jan 2027</b>"
+
+
+def test_format_week_of_another_year():
+    text = format_week(_sample(start="2025-12-01", end="2025-12-07"), date(2026, 12, 3))
+
+    assert text.splitlines()[0] == "<b>1 Dec – 7 Dec 2025</b>"
 
 
 # ---------------------------------------------------------------------------
@@ -271,9 +298,11 @@ def test_format_week_across_years():
 class FakeMessage:
     def __init__(self):
         self.replies = []
+        self.kwargs = []
 
     async def reply_text(self, text, **kwargs):
         self.replies.append(text)
+        self.kwargs.append(kwargs)
 
 
 def _run_week(monkeypatch, args, now):
@@ -288,14 +317,20 @@ def _run_week(monkeypatch, args, now):
     message = FakeMessage()
     update = SimpleNamespace(message=message)
     asyncio.run(handlers.week_command(update, SimpleNamespace(args=args)))
-    return calls, message.replies
+    return calls, message
 
 
 def test_week_command_shows_this_week_so_far(monkeypatch):
-    calls, replies = _run_week(monkeypatch, [], date(2026, 12, 2))
+    calls, message = _run_week(monkeypatch, [], date(2026, 12, 2))
 
     assert calls == [(date(2026, 11, 30), 3)]
-    assert replies[0].startswith("\U0001f4c5 This week so far")
+    assert message.replies[0].startswith("<b>This week so far, 30 Nov")
+
+
+def test_week_command_sends_html(monkeypatch):
+    _, message = _run_week(monkeypatch, [], date(2026, 12, 2))
+
+    assert message.kwargs == [{"parse_mode": "HTML"}]
 
 
 def test_week_command_on_sunday_is_the_whole_week(monkeypatch):
@@ -311,10 +346,10 @@ def test_week_command_last(monkeypatch):
 
 
 def test_week_command_bad_argument(monkeypatch):
-    calls, replies = _run_week(monkeypatch, ["soon"], date(2026, 12, 2))
+    calls, message = _run_week(monkeypatch, ["soon"], date(2026, 12, 2))
 
     assert calls == []
-    assert replies == ["Usage: /week or /week last"]
+    assert message.replies == ["Use /week or /week last"]
 
 
 def test_week_is_in_the_menu():

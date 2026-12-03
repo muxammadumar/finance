@@ -17,6 +17,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
+from backend.bot.fmt import money
 from backend.db.models import to_tiyin
 from backend.db.session import get_db
 from backend.services import debts
@@ -94,7 +95,7 @@ async def set_cash_balance(account: str, amount: float, timestamp: str) -> None:
     their balance is what the bank reports.
     """
     if is_card(account):
-        raise EntrySaveError("A card's balance comes from the bank and can't be set by hand.")
+        raise EntrySaveError("Card balances come from the bank and cannot be set by hand")
     currency = currency_of(account)
     async with get_db() as db:
         cursor = await db.execute(
@@ -133,10 +134,11 @@ async def _side(db, entry: Entry, tx_type: str, account: str, amount: float, cur
 
     bank = await _find_bank_transaction(db, account, tx_type, amount, currency, entry.timestamp)
     if bank is None:
+        # Card payments come in from the bank by themselves; a typed one only
+        # labels the bank's row, found within BANK_MATCH_WINDOW.
         raise EntrySaveError(
-            "No bank %s of %s %s on %s within a day of %s. Card transactions come in "
-            "automatically from the bank; send this again once the alert has arrived."
-            % (tx_type, "{:,.2f}".format(amount), currency, account, entry.timestamp)
+            "The bank has not reported %s on %s yet. Send this again once it has"
+            % (money(amount, currency), account)
         )
     return bank["id"]
 

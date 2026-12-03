@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from backend.bot.fmt import money
 from backend.db.models import from_tiyin, to_tiyin
 from backend.db.session import get_db
 
@@ -42,7 +43,7 @@ async def _canonical_person(db, name: str) -> str:
     """Reuse the first spelling of a name already in the ledger (case-insensitive)."""
     clean = " ".join((name or "").split())
     if not clean:
-        raise DebtError("Who is it? Please name the person.")
+        raise DebtError("Say the person's name")
     cursor = await db.execute(
         "SELECT person FROM debt_entries WHERE lower(person) = lower(?) ORDER BY id LIMIT 1",
         (clean,),
@@ -82,7 +83,7 @@ async def _get_transaction(db, tx_id: int) -> Dict[str, Any]:
     cursor = await db.execute("SELECT * FROM transactions WHERE id = ?", (tx_id,))
     tx = await cursor.fetchone()
     if tx is None:
-        raise DebtError("Transaction #%d not found." % tx_id)
+        raise DebtError("That transaction no longer exists")
     return tx
 
 
@@ -94,12 +95,12 @@ async def split_transaction(tx_id: int, shares: Sequence[Tuple[str, float]], not
     async with get_db() as db:
         tx = await _get_transaction(db, tx_id)
         if tx["type"] != "debit":
-            raise DebtError("Only a payment you made can be split.")
+            raise DebtError("Only money you paid can be split")
         total = sum(to_tiyin(amount) for _, amount in shares)
         already = tx["shared_amount"] or 0
         if total <= 0 or total + already > tx["amount"]:
-            raise DebtError("The shares (%s) are more than the payment (%s)." % (
-                "{:,.2f}".format(from_tiyin(total + already)), "{:,.2f}".format(from_tiyin(tx["amount"]))))
+            raise DebtError("The shares (%s) add up to more than the payment (%s)" % (
+                money(from_tiyin(total + already), tx["currency"]), money(from_tiyin(tx["amount"]), tx["currency"])))
 
         note = note or "share of %s" % (tx["merchant"] or "payment")
         for person, amount in shares:
@@ -115,7 +116,7 @@ async def record_debt_payment(tx_id: int, person: str, debt_type: str) -> None:
     async with get_db() as db:
         tx = await _get_transaction(db, tx_id)
         if tx["type"] != DEBT_TX_TYPE[debt_type]:
-            raise DebtError("That doesn't match the money direction of this transaction.")
+            raise DebtError("That does not fit the direction of this payment")
         await add_entry(
             db, person, signed_amount(debt_type, tx["amount"]), tx["currency"],
             tx["merchant"], tx["timestamp"], tx_id,
@@ -168,7 +169,7 @@ async def settle(person: str, currency: str, timestamp: str) -> None:
         )
         total = (await cursor.fetchone())["total"]
         if not total:
-            raise DebtError("Nothing open with %s in %s." % (person, currency))
+            raise DebtError("Nothing is open with %s in %s" % (person, currency))
         await add_entry(db, person, -total, currency, "settled", timestamp)
         await db.commit()
 

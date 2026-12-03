@@ -97,7 +97,7 @@ def test_equal_split_including_me(db_path):
 def test_split_more_than_the_payment_is_refused(db_path):
     tx = _insert(db_path, "debit", 10000000)
 
-    with pytest.raises(debts.DebtError):
+    with pytest.raises(debts.DebtError, match=r"^The shares \(120,000 UZS\) add up to more than the payment \(100,000 UZS\)$"):
         asyncio.run(debts.split_transaction(tx, [("Ali", 60000), ("Temur", 60000)]))
     assert _balances() == {}
 
@@ -105,7 +105,7 @@ def test_split_more_than_the_payment_is_refused(db_path):
 def test_only_payments_can_be_split(db_path):
     tx = _insert(db_path, "credit", 10000000)
 
-    with pytest.raises(debts.DebtError):
+    with pytest.raises(debts.DebtError, match="^Only money you paid can be split$"):
         asyncio.run(debts.split_transaction(tx, [("Ali", 50000)]))
 
 
@@ -140,8 +140,13 @@ def test_payment_marked_as_debt_returned(db_path):
 def test_debt_type_must_match_money_direction(db_path, tx_type, debt_type):
     tx = _insert(db_path, tx_type, 10000000)
 
-    with pytest.raises(debts.DebtError):
+    with pytest.raises(debts.DebtError, match="^That does not fit the direction of this payment$"):
         asyncio.run(debts.record_debt_payment(tx, "Ali", debt_type))
+
+
+def test_debt_on_a_missing_transaction(db_path):
+    with pytest.raises(debts.DebtError, match="^That transaction no longer exists$"):
+        asyncio.run(debts.record_debt_payment(999, "Ali", "lent"))
 
 
 def test_typed_cash_loan_creates_transaction_and_debt(db_path):
@@ -205,7 +210,7 @@ def test_build_entry_debt_needs_person_and_direction():
     entry = build_entry(_entry_data(), ACCOUNTS, NOW)
     assert (entry.kind, entry.person, entry.direction) == ("debt", "Javohir", "owes_me")
 
-    with pytest.raises(AIEntryError):
+    with pytest.raises(AIEntryError, match="^Say who owes whom, like: Ali owes me 100k$"):
         build_entry(_entry_data(person=None), ACCOUNTS, NOW)
     with pytest.raises(AIEntryError):
         build_entry(_entry_data(direction=None), ACCOUNTS, NOW)
@@ -249,7 +254,7 @@ def test_build_reply_custom_shares():
 
 
 def test_build_reply_shares_above_payment_rejected():
-    with pytest.raises(AIEntryError):
+    with pytest.raises(AIEntryError, match="^The shares add up to more than the payment$"):
         build_reply(_reply(shares=[{"person": "Ali", "amount": 500000}]), TX)
 
 
@@ -260,10 +265,10 @@ def test_build_reply_debt_payment():
 
 
 def test_build_reply_debt_type_against_money_direction_rejected():
-    with pytest.raises(AIEntryError):
+    with pytest.raises(AIEntryError, match="^That does not fit: this money went out$"):
         build_reply(_reply(action="debt", people=[], person="Javohir", debt_type="returned"), TX)
 
 
 def test_build_reply_unknown_rejected():
-    with pytest.raises(AIEntryError):
+    with pytest.raises(AIEntryError, match="^Reply like: split with Ali and Temur, or: Ali paid this back$"):
         build_reply(_reply(action="unknown"), TX)
