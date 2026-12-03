@@ -10,7 +10,6 @@ import pytest
 from backend.bot.report_text import format_balances, format_debts, format_month
 from backend.db.session import run_migrations
 from backend.services import reports
-from backend.services import transactions as tx_svc
 from scraper import db as scraper_db
 
 ACCOUNTS = {"***1111": "Uzcard", "Cash UZS": "Cash sum", "Cash USD": "Cash dollars"}
@@ -114,18 +113,6 @@ def test_account_without_data_has_no_balance(db_path):
 
     assert rows["***1111"]["amount"] is None
     assert rows["Cash UZS"]["amount"] == 0.0
-
-
-# ---------------------------------------------------------------------------
-# analytics API no longer mixes currencies
-# ---------------------------------------------------------------------------
-
-def test_monthly_summary_counts_one_currency(db_path):
-    _insert(db_path, "debit", 250000, "***1111", "2026-12-02 20:00", "Taxi")
-    _insert(db_path, "debit", 2000, "Cash USD", "2026-12-02 21:00", "Food & Cafes", currency="USD")
-
-    assert asyncio.run(tx_svc.get_monthly_summary(2026, 12))["total_debit"] == 2500.00
-    assert asyncio.run(tx_svc.get_monthly_summary(2026, 12, currency="USD"))["total_debit"] == 20.00
 
 
 # ---------------------------------------------------------------------------

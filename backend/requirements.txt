@@ -1,9 +1,11 @@
-fastapi
-uvicorn[standard]
-aiosqlite
-python-telegram-bot
-python-dotenv
-httpx
+# Pinned: every deploy runs pip install, so an unpinned new release could reach production untested.
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+aiosqlite==0.22.1
+python-telegram-bot==22.8
+python-dotenv==1.1.0
+httpx==0.28.1
+pydantic==2.14.4
 faster-whisper==1.1.1
 # faster-whisper 1.1.1 imports requests without declaring it.
 requests==2.32.3

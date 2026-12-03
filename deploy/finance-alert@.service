@@ -1,0 +1,9 @@
+[Unit]
+Description=Finance tracker: Telegram alert that %i failed
+Documentation=https://github.com/muxammadumar/finance
+
+[Service]
+Type=oneshot
+User=root
+EnvironmentFile=/etc/finance/backend.env
+ExecStart=/opt/finance/deploy/alert.sh %i

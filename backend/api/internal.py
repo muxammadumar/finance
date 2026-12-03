@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from backend.services import transactions as svc
+from backend.services.auto_category import apply_usual_category
 from backend.services.transfers import link_transfer
 
 logger = logging.getLogger(__name__)
@@ -34,12 +35,17 @@ async def notify_transaction(tx: dict) -> bool:
     """Handle a newly saved transaction and tell the user about it.
 
     If *tx* is the second leg of a move between the user's own cards, both
-    legs are linked as a transfer and the bot says so; otherwise the bot
-    sends *tx* with category buttons.
+    legs are linked as a transfer and the bot says so. Otherwise, if the
+    user always files this merchant the same way, *tx* is filed so and the
+    bot offers a change; else the bot sends *tx* with category buttons.
 
-    Returns False when the bot isn't configured. Raises if Telegram fails.
+    Filing happens even without a bot. Returns False when the bot isn't
+    configured. Raises if Telegram fails.
     """
     other_leg = await link_transfer(tx["id"])
+    category = None
+    if other_leg is None:
+        category = await apply_usual_category(tx["id"])
 
     if _bot is None or not _chat_id:
         logger.warning("Bot not configured -- skipping notification for tx %s", tx["id"])
@@ -47,12 +53,15 @@ async def notify_transaction(tx: dict) -> bool:
 
     # Import here to avoid circular imports at module level
     from backend.bot.notifications import (
+        send_auto_categorized_notification,
         send_transaction_notification,
         send_transfer_notification,
     )
 
     if other_leg is not None:
         await send_transfer_notification(_bot, _chat_id, tx, other_leg)
+    elif category is not None:
+        await send_auto_categorized_notification(_bot, _chat_id, tx, category)
     else:
         await send_transaction_notification(_bot, _chat_id, tx)
     return True

@@ -16,7 +16,7 @@ SERVER="${FINANCE_SERVER:?Set FINANCE_SERVER, e.g. FINANCE_SERVER=root@1.2.3.4 $
 APP_DIR="${FINANCE_DIR:-/opt/finance}"
 BRANCH="${FINANCE_BRANCH:-main}"
 SERVICES="finance-backend finance-scraper"
-UNITS="finance-backend.service finance-scraper.service finance-backup.service finance-backup.timer"
+UNITS="finance-backend.service finance-scraper.service finance-backup.service finance-backup.timer finance-alert@.service"
 
 echo "==> Deploying $BRANCH to $SERVER:$APP_DIR"
 # shellcheck disable=SC2029

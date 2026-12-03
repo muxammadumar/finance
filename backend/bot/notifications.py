@@ -51,7 +51,7 @@ INCOME_CATEGORIES = [
 ]
 
 
-def _build_keyboard(tx_id: int, tx_type: str) -> InlineKeyboardMarkup:
+def build_keyboard(tx_id: int, tx_type: str) -> InlineKeyboardMarkup:
     """Build an inline keyboard with one button per category.
 
     Callback data format: ``cat:<tx_id>:<category>``
@@ -77,39 +77,52 @@ def _format_amount(amount: float) -> str:
     return "{:,.2f}".format(amount)
 
 
-async def send_transaction_notification(
-    bot,
-    chat_id: str,
-    transaction: Dict[str, Any],
-) -> None:
-    """Send a formatted transaction message with category buttons."""
-    tx = transaction
+# Callback data of the single button under an automatically filed
+# transaction (backend/services/auto_category.py); handlers.py then shows
+# the full keyboard.
+CHANGE_CATEGORY_PREFIX = "chg:"
+# What follows the header of an automatically filed transaction's message.
+FILED_AS_MARKER = "\n\nFiled as:"
+
+
+def change_category_keyboard(tx_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([[
+        InlineKeyboardButton("Change category", callback_data="%s%d" % (CHANGE_CATEGORY_PREFIX, tx_id))
+    ]])
+
+
+def _transaction_header(tx: Dict[str, Any]) -> str:
+    """First lines of the "New transaction!" message.
+
+    backend/services/bot_messages.py reads the amount and time back out of
+    them, so their format must not change.
+    """
     tx_type = tx.get("type", "")
     sign = "-" if tx_type == "debit" else "+"
     emoji = "\u2796" if tx_type == "debit" else "\u2795"  # heavy minus / plus
 
-    amount_str = _format_amount(tx["amount"])
-    currency = tx.get("currency", "UZS")
-    merchant = tx.get("merchant") or "Unknown"
-    timestamp = tx.get("timestamp", "")
-    tx_id = tx["id"]
-
-    text = (
+    return (
         "\U0001f4b0 New transaction!\n"
         "{emoji} {sign}{amount} {currency}\n"
         "\U0001f4cd {merchant}\n"
-        "\U0001f553 {timestamp}\n"
-        "\nSelect category:"
+        "\U0001f553 {timestamp}"
     ).format(
         emoji=emoji,
         sign=sign,
-        amount=amount_str,
-        currency=currency,
-        merchant=merchant,
-        timestamp=timestamp,
+        amount=_format_amount(tx["amount"]),
+        currency=tx.get("currency", "UZS"),
+        merchant=tx.get("merchant") or "Unknown",
+        timestamp=tx.get("timestamp", ""),
     )
 
-    keyboard = _build_keyboard(tx_id, tx_type)
+
+async def _send_about_transaction(
+    bot,
+    chat_id: str,
+    tx_id: int,
+    text: str,
+    keyboard: InlineKeyboardMarkup,
+) -> None:
     message = await bot.send_message(
         chat_id=int(chat_id),
         text=text,
@@ -120,6 +133,33 @@ async def send_transaction_notification(
         await bot_messages.remember(message.chat_id, message.message_id, tx_id)
     except Exception:
         logger.exception("Could not remember message for tx %s", tx_id)
+
+
+async def send_transaction_notification(
+    bot,
+    chat_id: str,
+    transaction: Dict[str, Any],
+) -> None:
+    """Send a formatted transaction message with category buttons."""
+    tx = transaction
+    # category_callback in handlers.py splits on "\nSelect category:".
+    text = _transaction_header(tx) + "\n\nSelect category:"
+    await _send_about_transaction(bot, chat_id, tx["id"], text, build_keyboard(tx["id"], tx.get("type", "")))
+
+
+async def send_auto_categorized_notification(
+    bot,
+    chat_id: str,
+    transaction: Dict[str, Any],
+    category: str,
+) -> None:
+    """Tell the user a transaction was filed by its merchant's history.
+
+    One button reopens the full category keyboard if the guess is wrong.
+    """
+    tx = transaction
+    text = _transaction_header(tx) + "%s %s, like the last times here." % (FILED_AS_MARKER, category)
+    await _send_about_transaction(bot, chat_id, tx["id"], text, change_category_keyboard(tx["id"]))
 
 
 async def send_transfer_notification(

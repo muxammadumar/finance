@@ -20,7 +20,11 @@ from telegram.ext import (
 
 from backend import config
 from backend.services import transactions as svc
-from backend.bot.notifications import send_transaction_notification
+from backend.bot.notifications import (
+    FILED_AS_MARKER,
+    build_keyboard,
+    send_transaction_notification,
+)
 from backend.bot.report_text import format_balances, format_debts, format_month
 from backend.services import reports
 from backend.services.accounts import get_accounts
@@ -135,7 +139,7 @@ async def category_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    tx = await svc.categorize_transaction(tx_id, category)
+    tx = await svc.set_category(tx_id, category)
     if tx is None:
         await query.edit_message_text(text="Transaction not found.")
         return
@@ -143,6 +147,32 @@ async def category_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.edit_message_text(
         text=query.message.text.rsplit("\nSelect category:", 1)[0]
         + "\n\nCategorized as: %s" % category
+    )
+
+
+async def change_category_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """"Change category" under an automatically filed transaction.
+
+    Callback data format: ``chg:<tx_id>``. Turns the message back into the
+    usual "Select category:" one; category_callback then handles the pick.
+    """
+    query = update.callback_query
+    await query.answer()
+
+    try:
+        tx_id = int((query.data or "").split(":", 1)[1])
+    except (ValueError, IndexError):
+        return
+
+    tx = await svc.get_transaction(tx_id)
+    if tx is None:
+        await query.edit_message_text(text="Transaction not found.")
+        return
+
+    header = (query.message.text or "").split(FILED_AS_MARKER, 1)[0]
+    await query.edit_message_text(
+        text=header + "\n\nSelect category:",
+        reply_markup=build_keyboard(tx_id, tx["type"]),
     )
 
 
@@ -167,7 +197,7 @@ async def text_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         _pending_custom_category[chat_id] = tx_id
         return
 
-    tx = await svc.categorize_transaction(tx_id, category)
+    tx = await svc.set_category(tx_id, category)
     if tx is None:
         await update.message.reply_text("Transaction not found.")
         return
@@ -393,6 +423,7 @@ def register_handlers(application):
     application.add_handler(CallbackQueryHandler(_owner_query(ai_entry_callback), pattern=r"^ai:"))
     application.add_handler(CallbackQueryHandler(_owner_query(reply_action_callback), pattern=r"^rp:"))
     application.add_handler(CallbackQueryHandler(_owner_query(category_callback), pattern=r"^cat:"))
+    application.add_handler(CallbackQueryHandler(_owner_query(change_category_callback), pattern=r"^chg:"))
     application.add_handler(
         MessageHandler(owner & filters.TEXT & ~filters.COMMAND, text_message)
     )

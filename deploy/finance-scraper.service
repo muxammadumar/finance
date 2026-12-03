@@ -1,6 +1,8 @@
 [Unit]
 Description=Finance tracker: Telegram card-alert scraper (Telethon user session)
 Documentation=https://github.com/muxammadumar/finance
+# With Restart=always, "failed" means it gave up restarting (e.g. an expired session): tell the owner.
+OnFailure=finance-alert@%n.service
 After=network-online.target finance-backend.service
 Wants=network-online.target
 # An expired session makes Telethon prompt for a login code on stdin, which

@@ -5,7 +5,7 @@ from __future__ import annotations
 from backend.bot.notifications import (
     EXPENSE_CATEGORIES,
     INCOME_CATEGORIES,
-    _build_keyboard,
+    build_keyboard,
 )
 
 TELEGRAM_CALLBACK_DATA_LIMIT = 64  # bytes
@@ -16,13 +16,13 @@ def _buttons(keyboard):
 
 
 def test_debit_gets_expense_categories():
-    labels = [b.text for b in _buttons(_build_keyboard(7, "debit"))]
+    labels = [b.text for b in _buttons(build_keyboard(7, "debit"))]
 
     assert labels == EXPENSE_CATEGORIES
 
 
 def test_credit_gets_income_categories():
-    labels = [b.text for b in _buttons(_build_keyboard(7, "credit"))]
+    labels = [b.text for b in _buttons(build_keyboard(7, "credit"))]
 
     assert labels == INCOME_CATEGORIES
 
@@ -43,12 +43,12 @@ def test_both_lists_end_with_other_for_custom_text():
 def test_callback_data_format_and_telegram_size_limit():
     big_id = 10**9
     for tx_type in ("debit", "credit"):
-        for button in _buttons(_build_keyboard(big_id, tx_type)):
+        for button in _buttons(build_keyboard(big_id, tx_type)):
             assert button.callback_data == "cat:%d:%s" % (big_id, button.text)
             assert len(button.callback_data.encode()) <= TELEGRAM_CALLBACK_DATA_LIMIT
 
 
 def test_two_buttons_per_row():
-    rows = _build_keyboard(7, "debit").inline_keyboard
+    rows = build_keyboard(7, "debit").inline_keyboard
 
     assert all(len(row) <= 2 for row in rows)

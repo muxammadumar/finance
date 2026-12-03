@@ -1,8 +1,12 @@
 [Unit]
 Description=Finance tracker: snapshot of the database
 Documentation=https://github.com/muxammadumar/finance
+# A failed snapshot or Telegram copy tells the owner (deploy/alert.sh).
+OnFailure=finance-alert@%n.service
 
 [Service]
 Type=oneshot
 User=root
+# BOT_TOKEN and TELEGRAM_CHAT_ID: backup.sh sends the snapshot there.
+EnvironmentFile=/etc/finance/backend.env
 ExecStart=/opt/finance/deploy/backup.sh

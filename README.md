@@ -12,7 +12,8 @@ It is self-hosted: one small server, one SQLite file, no third-party finance ser
   notification bot sends to your Telegram account. A second card is covered by
   forwarding its SMS alerts from the phone.
 - **Asks for a category.** Each new transaction arrives in the bot with category
-  buttons. One tap files it.
+  buttons. One tap files it. When the last payments at the same merchant were all
+  filed the same way, the bot files the new one itself and offers one tap to change it.
 - **Takes typed and spoken entries.** Write "spent 20$ cash on dinner" or send a voice
   message. A language model reads it, the bot shows what it understood, and nothing is
   saved until you confirm.
@@ -126,7 +127,10 @@ First-time server setup is `deploy/bootstrap.sh`. On the server:
 - code lives in `/opt/finance`, secrets in `/etc/finance/*.env`, and the database
   and Telegram session in `/var/lib/finance`, so a deploy cannot touch data;
 - two systemd services run the scraper and the backend;
-- a timer takes a compressed database snapshot every night and keeps 14 days;
+- a timer takes a compressed database snapshot every night, keeps 14 days, and
+  also sends it to the owner's Telegram chat, so losing the server does not lose
+  the data;
+- when a service fails and stops restarting, the owner gets a Telegram message;
 - Caddy exposes only the Mini App, its API and the SMS endpoint. Everything else
   answers 404.
 

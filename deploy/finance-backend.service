@@ -1,6 +1,8 @@
 [Unit]
 Description=Finance tracker: FastAPI + categorisation bot
 Documentation=https://github.com/muxammadumar/finance
+# With Restart=always, "failed" means it gave up restarting (e.g. an expired session): tell the owner.
+OnFailure=finance-alert@%n.service
 After=network-online.target
 Wants=network-online.target
 StartLimitIntervalSec=60
@@ -12,9 +14,10 @@ User=root
 WorkingDirectory=/opt/finance
 StateDirectory=finance
 StateDirectoryMode=0700
-# The API has no auth and serves bank data. On bandly HOST=0.0.0.0 so Caddy
-# (Docker, bandly_sites) can reach it; ufw allows port 8000 only from
-# 172.20.0.0/16 and Caddy forwards only /api/ingest/sms (deploy/fin.caddy).
+# /api/internal/* has no auth (it is for the scraper on this host). On bandly
+# HOST=0.0.0.0 so Caddy (Docker, bandly_sites) can reach the backend; ufw
+# allows port 8000 only from 172.20.0.0/16 and Caddy forwards only the routes
+# that check who is asking (deploy/fin.caddy).
 # Anywhere without that firewall, keep HOST=127.0.0.1.
 EnvironmentFile=/etc/finance/backend.env
 Environment=PYTHONUNBUFFERED=1

@@ -60,7 +60,8 @@ fi
 chmod 600 "$ENV_DIR"/*.env
 
 echo "==> systemd units"
-for unit in finance-backend.service finance-scraper.service finance-backup.service finance-backup.timer; do
+for unit in finance-backend.service finance-scraper.service finance-backup.service finance-backup.timer \
+  finance-alert@.service; do
   install -m 644 "$APP_DIR/deploy/$unit" "/etc/systemd/system/$unit"
 done
 systemctl daemon-reload

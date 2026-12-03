@@ -8,7 +8,7 @@ import sqlite3
 import pytest
 
 from backend.db.session import run_migrations
-from backend.services import transactions as tx_svc
+from backend.services import reports, stats
 from backend.services.transfers import link_all_transfers, link_transfer
 from scraper import db as scraper_db
 
@@ -139,20 +139,20 @@ def test_link_all_transfers_is_idempotent(db_path):
     assert asyncio.run(link_all_transfers()) == 0
 
 
-def test_monthly_summary_excludes_transfers(db_path):
+def test_month_report_excludes_transfers(db_path):
     _insert(db_path, "debit", 1000000, "***1111", "2026-12-02 18:56")
     credit = _insert(db_path, "credit", 1000000, "***2222", "2026-12-02 18:57")
     _insert(db_path, "debit", 250000, "***1111", "2026-12-02 20:00")
     asyncio.run(link_transfer(credit))
 
-    summary = asyncio.run(tx_svc.get_monthly_summary(2026, 12))
+    report = asyncio.run(reports.month_report(2026, 12))
 
-    assert summary["total_debit"] == 2500.00
-    assert summary["total_credit"] == 0.0
-    assert summary["tx_count"] == 1
+    assert report["UZS"]["expense_total"] == 2500.00
+    assert report["UZS"]["income_total"] == 0.0
+    assert report["UZS"]["income"] == []
 
 
-def test_analytics_exclude_currency_exchange(db_path):
+def test_reports_exclude_currency_exchange(db_path):
     sold = _insert(db_path, "debit", 965600000, "***1111", "2026-12-02 16:10", merchant="BANK")
     bought = _insert(db_path, "credit", 80000, "Cash USD", "2026-12-02 16:10", currency="USD")
     _insert(db_path, "debit", 250000, "***1111", "2026-12-02 20:00", merchant="SHOP")
@@ -161,22 +161,24 @@ def test_analytics_exclude_currency_exchange(db_path):
     conn.commit()
     conn.close()
 
-    summary = asyncio.run(tx_svc.get_monthly_summary(2026, 12))
-    merchants = asyncio.run(tx_svc.get_spending_by_merchant())
+    report = asyncio.run(reports.month_report(2026, 12))
+    merchants = asyncio.run(stats.top_merchants(2026, 12))
 
-    assert summary["total_debit"] == 2500.00
-    assert summary["total_credit"] == 0.0
-    assert merchants == [{"merchant": "SHOP", "total": 2500.00}]
+    assert set(report) == {"UZS"}
+    assert report["UZS"]["expense_total"] == 2500.00
+    assert report["UZS"]["income_total"] == 0.0
+    assert merchants == [{"merchant": "SHOP", "total": 2500.00, "count": 1}]
 
 
-def test_spending_by_merchant_and_daily_exclude_transfers(db_path):
+def test_top_merchants_and_daily_spending_exclude_transfers(db_path):
     _insert(db_path, "debit", 1000000, "***1111", "2026-12-02 18:56", merchant="UZCARD TO VISA")
     credit = _insert(db_path, "credit", 1000000, "***2222", "2026-12-02 18:57")
     _insert(db_path, "debit", 250000, "***1111", "2026-12-02 20:00", merchant="SHOP")
     asyncio.run(link_transfer(credit))
 
-    merchants = asyncio.run(tx_svc.get_spending_by_merchant())
-    daily = asyncio.run(tx_svc.get_daily_spending())
+    merchants = asyncio.run(stats.top_merchants(2026, 12))
+    daily = asyncio.run(reports.daily_spending(2026, 12))
 
-    assert merchants == [{"merchant": "SHOP", "total": 2500.00}]
-    assert daily == [{"date": "2026-12-02", "total": 2500.00}]
+    assert merchants == [{"merchant": "SHOP", "total": 2500.00, "count": 1}]
+    assert daily[:3] == [0.0, 2500.00, 0.0]
+    assert sum(daily) == 2500.00
