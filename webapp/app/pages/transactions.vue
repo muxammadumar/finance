@@ -12,6 +12,9 @@ const query = ref('')
 const type = ref('') // '' (both), or a TxType from the filter chip
 const card = ref('')
 const category = ref(typeof route.query.category === 'string' ? route.query.category : '')
+// Home's "needs a category" link opens the month of the newest such payment.
+const monthParam = monthFromQuery(route.query.month)
+if (monthParam) month.value = monthParam
 
 const items = ref<Transaction[]>([])
 const total = ref(0)
@@ -82,7 +85,7 @@ const TYPE_OPTIONS = [{ value: 'debit', label: 'Money out' }, { value: 'credit',
 const accountOptions = computed(() => (meta.value?.accounts ?? []).map((a) => ({ value: a.name, label: a.label })))
 const categoryOptions = computed(() => {
   const m = meta.value
-  const names = m ? ['Uncategorized', ...new Set([...m.expense_categories, ...m.income_categories])] : []
+  const names = m ? [UNCATEGORIZED, ...new Set([...m.expense_categories, ...m.income_categories])] : []
   return names.map((name) => ({ value: name, label: name }))
 })
 </script>

@@ -54,7 +54,7 @@ const categories = computed(() => {
   }))
 })
 
-const budgets = computed(() => (stats.value?.budgets ?? []).map((b) => ({ ...b, bar: budgetBar(b) })))
+const budgets = computed(() => stats.value?.budgets ?? [])
 const budgetSheetOpen = ref(false)
 async function budgetsSaved() {
   budgetSheetOpen.value = false
@@ -134,18 +134,7 @@ const merchants = computed(() => {
             Set a budget
           </button>
         </div>
-        <ul v-else>
-          <li v-for="b in budgets" :key="b.category" class="px-4 py-2.5">
-            <div class="flex items-baseline justify-between gap-3">
-              <span class="truncate text-[15px]">{{ b.category }}</span>
-              <span class="num shrink-0 text-[15px] font-semibold">{{ b.bar.amounts }}</span>
-            </div>
-            <div class="num text-[13px]" :class="b.bar.over ? 'text-tg-destructive' : 'text-muted'">{{ b.bar.note }}</div>
-            <div class="mt-1.5 h-[6px] rounded-full bg-fill" aria-hidden="true">
-              <div class="h-[6px] rounded-full" :class="b.bar.over ? 'bg-tg-destructive' : 'bg-ink'" :style="{ width: `${b.bar.width}%` }" />
-            </div>
-          </li>
-        </ul>
+        <BudgetBars v-else :budgets="stats.budgets" />
       </AppSection>
 
       <AppSection title="Income and spending" :footer="stats.flows.length < 2 ? 'Months add up here as they pass, up to six.' : undefined">

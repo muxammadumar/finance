@@ -66,15 +66,34 @@ async def meta():
 
 @router.get("/summary")
 async def summary(month: Optional[str] = None):
+    """Home: the month, money now, and (current month only) what is safe to spend and budgets."""
     year, month_num = _parse_month(month)
+    today = _now().date()
+    is_current = (today.year, today.month) == (year, month_num)
+    report = await reports.month_report(year, month_num)
+    uzs = report.get(stats.CURRENCY, {})
     return {
         "year": year,
         "month_number": month_num,
-        "month": await reports.month_report(year, month_num),
+        "month": report,
         "daily": await reports.daily_spending(year, month_num),
         "balances": await reports.balances(get_accounts()),
         "debts": await debts.person_balances(),
+        "safe_to_spend": stats.safe_to_spend(
+            uzs.get("income_total", 0.0), uzs.get("expense_total", 0.0), year, month_num, today,
+        ),
+        "budgets": await budgets.budget_status(year, month_num, today) if is_current else [],
+        "uncategorized": await _uncategorized(),
     }
+
+
+async def _uncategorized() -> Dict[str, Any]:
+    """How many payments wait for a category (what the bot's /uncategorized lists), any month.
+
+    ``latest_month`` is the month of the newest one, where History opens.
+    """
+    rows = await svc.get_uncategorized()
+    return {"count": len(rows), "latest_month": rows[0]["timestamp"][:7] if rows else None}
 
 
 def _running_day(year: int, month: int) -> Optional[int]:

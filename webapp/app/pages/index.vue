@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// Home answers: how much have I spent this month, and where is my money now?
+// Home answers: how much have I spent this month, how much can I still spend
+// today, and where is my money now? A strip on top shows what waits on the user.
 import type { Balance } from '~/types/finance'
 
 const month = useState('month', () => currentMonth())
@@ -31,6 +32,16 @@ const categories = computed(() => {
   return rows.map(([name, total], i) => ({ name, total, width: (total / max) * 100, lead: i === 0 }))
 })
 const debts = computed(() => summary.value?.debts.slice(0, DEBT_ROWS) ?? [])
+const isCurrent = computed(() => month.value === currentMonth())
+const safe = computed(() => {
+  const s = summary.value?.safe_to_spend
+  return s ? safeToSpendLine(s) : null
+})
+const budgets = computed(() => summary.value?.budgets ?? [])
+const attention = computed(() => {
+  const s = summary.value
+  return s && isCurrent.value ? attentionItems(s.uncategorized, s.budgets) : []
+})
 const editing = ref<Balance | null>(null)
 
 function onBalanceSaved(balances: Balance[]) {
@@ -49,12 +60,28 @@ function onBalanceSaved(balances: Balance[]) {
     <p v-if="error" class="mx-5 mb-4 text-[14px] text-tg-destructive">{{ apiError(error) }}</p>
 
     <template v-if="summary">
+      <nav v-if="attention.length" aria-label="Needs attention"
+           class="mx-4 mb-3 flex overflow-hidden rounded-[var(--radius-card)] bg-tg-section">
+        <NuxtLink v-for="item in attention" :key="item.key" :to="item.to"
+                  class="flex min-h-11 min-w-0 flex-1 items-center px-4 text-[14px] font-medium active:bg-fill [&+&]:border-l [&+&]:border-tg-separator">
+          <span class="truncate">{{ item.label }}</span>
+          <span class="ml-auto shrink-0 pl-2 text-muted" aria-hidden="true">›</span>
+        </NuxtLink>
+      </nav>
+
       <section class="mx-4 mb-6 rounded-[var(--radius-card)] bg-tg-section px-4 pb-3 pt-4">
         <div class="text-[13px] text-muted">Spent this month</div>
         <div class="num mt-0.5 text-[34px] font-bold leading-tight tracking-[-0.02em]">{{ formatCompact(spent, 'UZS') }}</div>
         <div v-if="finding" class="mt-0.5 text-[14px] text-muted">{{ finding }}</div>
         <div class="mt-4">
           <DailyStrip :totals="summary.daily" :month="month" />
+        </div>
+        <div v-if="safe" class="-mx-4 mt-3 flex items-baseline justify-between gap-3 border-t border-tg-separator px-4 pt-3">
+          <div class="min-w-0">
+            <div class="text-[15px]">Safe to spend today</div>
+            <div class="num text-[13px] text-muted">{{ safe.note }}</div>
+          </div>
+          <div v-if="safe.figure" class="num shrink-0 text-[20px] font-semibold">{{ safe.figure }}</div>
         </div>
       </section>
 
@@ -70,6 +97,10 @@ function onBalanceSaved(balances: Balance[]) {
             <div class="h-[3px] rounded-full" :class="c.lead ? 'bg-ink' : 'bg-muted/50'" :style="{ width: `${c.width}%` }" />
           </div>
         </NuxtLink>
+      </AppSection>
+
+      <AppSection v-if="isCurrent && budgets.length" title="Budgets" link-to="/stats" link-label="Stats">
+        <BudgetBars :budgets="budgets" compact />
       </AppSection>
 
       <AppSection title="Money now" footer="Cards show the last balance the bank sent. Tap cash to set it.">

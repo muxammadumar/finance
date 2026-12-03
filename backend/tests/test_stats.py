@@ -164,6 +164,49 @@ def test_pace_of_a_finished_month_uses_all_its_days():
 
 
 # ---------------------------------------------------------------------------
+# Safe to spend today
+# ---------------------------------------------------------------------------
+
+def test_safe_to_spend_divides_what_is_left_by_the_days_left_counting_today():
+    safe = stats.safe_to_spend(12_000_000.0, 3_000_000.0, 2026, 12, today=date(2026, 12, 3))
+
+    # 31 - 3 + 1 = 29 days, today included
+    assert safe == {"status": "ok", "left": 9_000_000.0, "days_left": 29, "per_day": 310_344.82}
+
+
+def test_safe_to_spend_rounds_down_to_the_tiyin():
+    safe = stats.safe_to_spend(100.0, 0.0, 2026, 12, today=date(2026, 12, 29))
+
+    assert safe["per_day"] == 33.33  # 10000 tiyin / 3 days, never rounded up
+
+
+def test_safe_to_spend_on_the_last_day_is_all_that_is_left():
+    safe = stats.safe_to_spend(1_000_000.0, 400_000.0, 2026, 11, today=date(2026, 11, 30))
+
+    assert (safe["days_left"], safe["per_day"]) == (1, 600_000.0)
+
+
+def test_safe_to_spend_without_income_gives_no_figure():
+    safe = stats.safe_to_spend(0.0, 250_000.0, 2026, 12, today=date(2026, 12, 3))
+
+    assert safe == {"status": "no_income", "left": -250_000.0, "days_left": 29, "per_day": None}
+
+
+@pytest.mark.parametrize("spending", [5_000_000.0, 5_000_000.01, 7_000_000.0])
+def test_safe_to_spend_when_nothing_is_left(spending):
+    safe = stats.safe_to_spend(5_000_000.0, spending, 2026, 12, today=date(2026, 12, 3))
+
+    assert safe["status"] == "spent"
+    assert safe["per_day"] is None
+    assert safe["left"] <= 0
+
+
+@pytest.mark.parametrize("year, month", [(2026, 11), (2027, 1)])
+def test_safe_to_spend_is_only_for_the_current_month(year, month):
+    assert stats.safe_to_spend(12_000_000.0, 1_000.0, year, month, today=date(2026, 12, 3)) is None
+
+
+# ---------------------------------------------------------------------------
 # Net worth
 # ---------------------------------------------------------------------------
 

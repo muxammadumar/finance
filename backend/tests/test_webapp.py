@@ -8,6 +8,7 @@ import hmac
 import json
 import sqlite3
 import time
+from datetime import datetime
 from urllib.parse import urlencode
 
 import pytest
@@ -18,6 +19,7 @@ from backend import config
 from backend.api import webapp
 from backend.api.webapp_auth import AuthError, verify_init_data
 from backend.db.session import run_migrations
+from backend.services.ai_entry import TASHKENT
 from scraper import db as scraper_db
 
 BOT_TOKEN = "123456:TEST-token"
@@ -131,6 +133,60 @@ def test_summary_has_month_balances_and_debts(client, db_path):
     assert body["month"]["UZS"]["expense_total"] == 41600.0
     assert body["balances"][0]["amount"] == 3612667.66
     assert body["debts"] == []
+
+
+@pytest.fixture
+def december_3rd(monkeypatch):
+    """The API's clock on 3 December 2026, Tashkent."""
+    monkeypatch.setattr(webapp, "_now", lambda: datetime(2026, 12, 3, 12, 0, tzinfo=TASHKENT))
+
+
+def test_summary_safe_to_spend_uses_this_months_uzs_income_and_spending(client, db_path, december_3rd):
+    _insert(db_path, "credit", 300_000_000, category="Salary")            # 3m
+    _insert(db_path, "debit", 10_000_000, category="Food & Cafes")       # 100k
+    _insert(db_path, "debit", 2_000, currency="USD", card="Cash USD")    # $20, never mixed in
+    _insert(db_path, "debit", 50_000_000, timestamp="2026-11-30 10:00")  # last month
+
+    safe = client.get("/api/app/summary?month=2026-12").json()["safe_to_spend"]
+
+    assert safe == {"status": "ok", "left": 2_900_000.0, "days_left": 29, "per_day": 100_000.0}
+
+
+def test_summary_safe_to_spend_is_absent_for_another_month(client, db_path, december_3rd):
+    _insert(db_path, "credit", 300_000_000, timestamp="2026-11-05 10:00", category="Salary")
+
+    body = client.get("/api/app/summary?month=2026-11").json()
+
+    assert body["safe_to_spend"] is None
+    assert body["budgets"] == []
+
+
+def test_summary_counts_payments_without_a_category_like_the_bot(client, db_path, december_3rd):
+    _insert(db_path, "debit", 1_000_000, timestamp="2026-10-20 10:00")
+    _insert(db_path, "debit", 1_000_000, timestamp="2026-11-30 10:00")
+    _insert(db_path, "credit", 1_000_000, timestamp="2026-11-02 10:00")
+    _insert(db_path, "debit", 1_000_000, category="Taxi")
+
+    body = client.get("/api/app/summary?month=2026-12").json()
+
+    assert body["uncategorized"] == {"count": 3, "latest_month": "2026-11"}
+
+
+def test_summary_with_nothing_uncategorized(client, db_path, december_3rd):
+    _insert(db_path, "debit", 1_000_000, category="Taxi")
+
+    body = client.get("/api/app/summary?month=2026-12").json()
+
+    assert body["uncategorized"] == {"count": 0, "latest_month": None}
+
+
+def test_summary_has_this_months_budgets(client, db_path, december_3rd):
+    _insert(db_path, "debit", 12_000_000, category="Taxi")  # 120k
+    client.put("/api/app/budgets/Taxi", json={"amount": 100_000})
+
+    budgets = client.get("/api/app/summary?month=2026-12").json()["budgets"]
+
+    assert [(b["category"], b["spent"], b["limit"]) for b in budgets] == [("Taxi", 120_000.0, 100_000.0)]
 
 
 def test_transactions_filter_and_search(client, db_path):

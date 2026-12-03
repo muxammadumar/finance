@@ -164,3 +164,15 @@ def test_seed_database_has_budgets(tmp_path):
     finally:
         conn.close()
     assert set(budgets) == {category for category, _ in testmode.SEED_BUDGETS}
+
+
+def test_seed_database_leaves_some_payments_without_a_category(tmp_path):
+    work = testmode.seed_database(tmp_path / "seed.db", today=datetime(2026, 12, 3))
+
+    conn = sqlite3.connect(str(work))
+    try:
+        rows = conn.execute("SELECT merchant, timestamp FROM transactions WHERE category IS NULL").fetchall()
+    finally:
+        conn.close()
+    assert sorted(m for m, _ in rows) == sorted(m for m, _a, _d in testmode.SEED_UNCATEGORIZED)
+    assert all(stamp.startswith("2026-12") for _, stamp in rows)

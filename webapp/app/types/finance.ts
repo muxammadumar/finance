@@ -74,6 +74,24 @@ export interface DebtBalance {
   amount: number
 }
 
+/**
+ * This month's UZS income less spending, per day left with today (backend stats.safe_to_spend).
+ * Only "ok" has a per_day; "no_income": nothing earned yet; "spent": spending reached income.
+ */
+export interface SafeToSpend {
+  status: 'ok' | 'no_income' | 'spent'
+  left: number
+  days_left: number
+  per_day: number | null
+}
+
+/** Payments with no category, any month (the bot's /uncategorized). */
+export interface Uncategorized {
+  count: number
+  /** YYYY-MM of the newest one; null when there are none. */
+  latest_month: string | null
+}
+
 export interface Summary {
   year: number
   month_number: number
@@ -82,6 +100,11 @@ export interface Summary {
   daily: number[]
   balances: Balance[]
   debts: DebtBalance[]
+  /** null for any month but the current one. */
+  safe_to_spend: SafeToSpend | null
+  /** Current month only; empty for other months. */
+  budgets: BudgetStatus[]
+  uncategorized: Uncategorized
 }
 
 export interface DebtEntry {

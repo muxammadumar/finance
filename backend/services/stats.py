@@ -13,7 +13,7 @@ import calendar
 from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
-from backend.db.models import from_tiyin
+from backend.db.models import from_tiyin, to_tiyin
 from backend.db.session import get_db
 from backend.services import reports
 from backend.services.debts import DEBT_CATEGORIES
@@ -153,6 +153,31 @@ def pace(spending: float, year: int, month: int, today: date) -> Dict[str, Any]:
     average = round(spending / days, 2)
     projected = round(average * days_in_month, 2) if is_current and days >= MIN_DAYS_TO_PROJECT else None
     return {"days": days, "average_daily": average, "projected": projected}
+
+
+def safe_to_spend(income: float, spending: float, year: int, month: int, today: date) -> Optional[Dict[str, Any]]:
+    """What is left of this month's income, per day still to come (today included).
+
+    *income* and *spending* are the month's UZS totals from reports.month_report,
+    so nothing is counted twice and dollars never enter. Worked in tiyin and
+    rounded down, so the figure never promises more than is there. Only for the
+    current month (None otherwise). ``status`` is "ok", "no_income" (nothing
+    earned yet this month) or "spent" (spending has reached income); only "ok"
+    has a ``per_day``.
+    """
+    if (today.year, today.month) != (year, month):
+        return None
+    days_left = calendar.monthrange(year, month)[1] - today.day + 1
+    earned = to_tiyin(income)
+    left = earned - to_tiyin(spending)
+    if earned <= 0:
+        status = "no_income"
+    elif left <= 0:
+        status = "spent"
+    else:
+        status = "ok"
+    per_day = from_tiyin(left // days_left) if status == "ok" else None
+    return {"status": status, "left": from_tiyin(left), "days_left": days_left, "per_day": per_day}
 
 
 def net_worth(balances: List[Dict[str, Any]], rate: Optional[Dict[str, Any]]) -> Dict[str, Any]:

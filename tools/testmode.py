@@ -210,6 +210,9 @@ SEED_REGULAR = (
 SEED_BUDGETS = (("Food & Cafes", 2_500_000), ("Groceries", 1_500_000), ("Taxi", 60_000))
 # Cash dollars spent this month: (category, merchant, amount in USD, day)
 SEED_USD_SPENDING = (("Food & Cafes", "Dinner", 25, 1), ("Shopping", "Market stall", 60, 2))
+# Payments today the bot has not filed yet, so Home shows "needs a category":
+# (merchant, amount in UZS, hour)
+SEED_UNCATEGORIZED = (("Kiosk 24", 18_000, 9), ("Pharmacy Plus", 64_000, 10))
 SEED_CARD_BALANCES = (3_400_000, 760_000)
 SEED_CASH_USD = 800
 SEED_DEBTS = (("Friend A", 250_000, "lunch"), ("Friend B", -40_000, "taxi"))
@@ -278,6 +281,14 @@ def seed_database(work_db: Path = WORK_DB, today: Optional[datetime] = None, see
             [
                 (amount * 100, merchant, now.replace(day=day, hour=12, minute=0).strftime(TIMESTAMP_FORMAT), category)
                 for category, merchant, amount, day in SEED_USD_SPENDING if day <= now.day
+            ],
+        )
+        conn.executemany(
+            "INSERT INTO transactions (type, description, amount, currency, card, merchant, timestamp, "
+            "raw_message) VALUES ('debit', 'Seed', ?, 'UZS', ?, ?, ?, 'seed')",
+            [
+                (amount * 100, SEED_CARDS[0], merchant, now.replace(hour=hour, minute=0).strftime(TIMESTAMP_FORMAT))
+                for merchant, amount, hour in SEED_UNCATEGORIZED
             ],
         )
         conn.executemany(
